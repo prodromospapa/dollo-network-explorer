@@ -96,6 +96,40 @@ artifact.
 
 ---
 
+## 1b. BUSCO Filter (EggNOG dataset)
+
+TCS was already chosen on BUSCO completeness; eggNOG 6 was not (its paper only
+says eukaryotic proteomes came from Ensembl / UniProt reference proteomes). An
+incomplete proteome "misses" genes it really has, and Dollo books each one as a
+loss on that species' own branch.
+
+* **Scores**: BUSCO 5, protein mode, `eukaryota_odb10` (the TCS yardstick), run
+  on the exact eggNOG proteomes for all 1,320 eukaryotes
+  (`pipeline/helpers/run_busco_eggnog.sh` -> `merge_busco_scores.py` ->
+  `data/busco/eggnog_busco.tsv`, `busco_eggnog.json`). UniProt's precomputed
+  scores (`fetch_uniprot_busco.py`) were not usable as-is: they use a different
+  lineage set per species and UniProt's *current* proteome, which differs from
+  eggNOG's for ~1/4 of species (e.g. *Parus major*, *Loa loa*, *C. briggsae*
+  score 0% at UniProt but 93-99% on the eggNOG proteome).
+* **Rule**: a species is filtered when C < 80% **and** C is > 15 points below
+  its phylum median (phyla with >= 3 species). A plain 80% cutoff would remove
+  whole lineages that really lost "universal" genes (all 18 Microsporidia score
+  15-30%, all Apicomplexa ~50%, Giardia 24%). The rule flags 77 species (draft
+  mammal/bird assemblies, *Meleagris gallopavo* at 1.6%, ...); a plain cutoff
+  flags 165.
+* **Effect**: a filtered species' terminal-branch losses are dropped (losses on
+  internal branches, shared by a clade, stay) and it is left out of the
+  presence Jaccard. Built by
+  `pipeline/helpers/build_eggnog_busco_dataset.py --busco-min 80` as the
+  **EggNOG Full, BUSCO-filtered** entry of the Data menu
+  (`?dataset=eggnog_busco80`): 90,603 of 17.3M losses (0.5%) removed.
+* **In the page**: the Species Tree's `BUSCO >=` box (+ `vs. phylum`) hides
+  the species and applies the same filter live to everything computed in the
+  browser (Distances list, matrix, alignments). Network partners and Leiden
+  modules follow the Data menu. Hovering a species tile shows its BUSCO.
+
+---
+
 ## 2. Biological Foundation: Phylogenetic Profiling & Dollo Parsimony
 
 ### The Evolutionary Principle

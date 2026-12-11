@@ -920,6 +920,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
         <label for="dataset-select" style="font-size:11px; color:#8892b0; font-weight:600; margin-right:4px;">Data:</label>
         <select id="dataset-select" onchange="switchDataset(this.value)">
             <option value="eggnog" selected>EggNOG Full (12,525 species)</option>
+            <option value="eggnog_busco80" title="EggNOG with poorly assembled eukaryotic proteomes filtered: BUSCO completeness below 80% and more than 15 points below their phylum median (77 species). Their own (terminal-branch) losses are ignored and they are left out of the presence scores.">EggNOG Full, BUSCO-filtered</option>
             <option value="orthogroup" >TCS Orthogroups (196 species)</option>
             <option value="ortholog">TCS Pure orthologs (196 species)</option>
         </select>
@@ -993,6 +994,30 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-union-toggle" onchange="setTreeUnionOnly(this.checked)" style="cursor:pointer;">
                 Only species with a selected gene
             </label>
+            <label id="tree-busco-wrap" style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix). Species without a BUSCO score (all prokaryotes) are always kept. Network partners and Leiden modules come from the Data menu: pick 'BUSCO ≥ 80%' to have them filtered too.">
+                BUSCO &ge;
+                <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value)" style="width:46px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 4px; border-radius:4px; font-size:11px;">%
+            </label>
+            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
+                <input type="checkbox" id="tree-busco-rel" checked onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
+                vs. phylum
+                <span id="tree-busco-count" style="color:#64748b;"></span>
+            </label>
+            <span id="tree-hmm-wrap" style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500;" title="HMM filter for the genes on the tree and in the alignment viewer. On: a species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). 'None' = every eggNOG member counts. Off: the presence calls of the dataset picked in the Data menu. The Dollo gain/losses of these genes are recomputed in the page; network partners and Leiden modules still come from the Data menu. Genes without precomputed scores keep the dataset calls.">
+                <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+                    <input type="checkbox" id="tree-hmm-on" onchange="setHmmFilter()" style="cursor:pointer;">
+                    HMM filter
+                </label>
+                <select id="tree-hmm-profile" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:1px 4px; font-size:11px;">
+                    <option value="panther" selected>PANTHER family</option>
+                    <option value="pfam_all">Pfam, all domains</option>
+                    <option value="pfam_any">Pfam, any domain</option>
+                    <option value="none">None (all eggNOG members)</option>
+                </select>
+                E &le;
+                <input type="text" id="tree-hmm-evalue" value="1e-3" onchange="setHmmFilter()" spellcheck="false" style="width:52px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 4px; border-radius:4px; font-size:11px;">
+                <span id="tree-hmm-status" style="color:#64748b;"></span>
+            </span>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Show or hide the Dollo events on the tree: dots = inferred losses, rings = the single gain (origin) of each gene">
                 <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
@@ -1208,6 +1233,14 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 </select>
             </label>
             
+            <label title="Download the sequences of the species currently shown (taxon and co-presence filters applied) as FASTA">Download:
+                <select id="msa-download" onchange="msaDownloadFasta(this.value); this.value='';">
+                    <option value="" selected>FASTA&hellip;</option>
+                    <option value="aligned">Aligned (columns as shown)</option>
+                    <option value="aligned-all">Aligned (all columns)</option>
+                    <option value="unaligned">Unaligned sequences</option>
+                </select>
+            </label>
             <span id="msa-copres" title="Keep species by whether they also have the other genes on the tree (same presence calls as the tree)"></span>
             <div id="msa-goto-wrap">
                 <input type="text" id="msa-goto" placeholder="Find species, domain or position…" autocomplete="off" spellcheck="false" style="width:240px;">
@@ -1333,6 +1366,7 @@ window.setupTreeSearch = setupTreeSearch;
 window.clearTreeSpeciesFind = clearTreeSpeciesFind;
 window.openAlignmentViewer = openAlignmentViewer;
 window.closeAlignmentViewer = closeAlignmentViewer;
+window.msaDownloadFasta = msaDownloadFasta;
 window.msaSetOption = msaSetOption;
 window.msaZoom = msaZoom;
 window.msaGoto = msaGoto;
@@ -1366,13 +1400,22 @@ window.zoomTree = zoomTree;
 // reloads the page against a different data_<dataset>.json /
 // network_partners.<dataset>.bin / tree_presence.<dataset>.bin file set --
 // see DATASET_SUFFIX below and loadPartnersGraph()/the tree loader.
-const DATASET = 'eggnog';
+// eggnog.html also serves the BUSCO-filtered EggNOG variants (?dataset=eggnog_busco80):
+// those swap data_*.json and network_partners_*.bin; the tree files are shared and the
+// same BUSCO filter is applied to them in the browser (see applyBuscoMask).
+const DATASET = (() => {
+    const d = new URLSearchParams(location.search).get('dataset');
+    return d && /^eggnog_busco\d+$/.test(d) ? d : 'eggnog';
+})();
 window.CURRENT_DATASET = DATASET;
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261008-1400';
-const DATA = await (await fetch('data_eggnog.json?v=' + DATA_VERSION)).json();
+const DATA_VERSION = '20261211-1500';
+const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
+// BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
+// (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
+const BUSCO = await fetch('busco_eggnog.json?v=' + DATA_VERSION).then(r => r.ok ? r.json() : {}).catch(() => ({}));
 
 // ---- Static Metadata (fetched per-dataset, see DATA above) ----
 const NAMES = DATA.names;
@@ -1703,6 +1746,8 @@ function switchView(mode) {
 // Species presence bits for every gene (tree_presence_eggnog.bin, genes in NAMES order),
 // loaded in the background so pairwise Jaccard is exact everywhere on the page.
 let PRES_BITS = null, PRES_BYTES_PER_GENE = 0, PRES_NAME_IDX = null;
+// Per-byte leaf mask with BUSCO-hidden species cleared (null = all species); set by applyBuscoMask
+let PRES_KEEP = null;
 const POPCOUNT8 = new Uint8Array(256).map((_, i) => { let c = 0; for (let v = i; v; v >>= 1) c += v & 1; return c; });
 
 async function loadPresenceBits() {
@@ -1726,8 +1771,9 @@ function exactPresenceJaccard(gA, gB) {
     if (!PRES_BITS || PRES_NAME_IDX[gA] === undefined || PRES_NAME_IDX[gB] === undefined) return null;
     const oA = PRES_NAME_IDX[gA] * PRES_BYTES_PER_GENE, oB = PRES_NAME_IDX[gB] * PRES_BYTES_PER_GENE;
     let inter = 0, uni = 0;
+    const m = PRES_KEEP;
     for (let k = 0; k < PRES_BYTES_PER_GENE; k++) {
-        const a = PRES_BITS[oA + k], b = PRES_BITS[oB + k];
+        const a = m ? PRES_BITS[oA + k] & m[k] : PRES_BITS[oA + k], b = m ? PRES_BITS[oB + k] & m[k] : PRES_BITS[oB + k];
         inter += POPCOUNT8[a & b];
         uni += POPCOUNT8[a | b];
     }
@@ -1744,12 +1790,13 @@ function getFullPartners(name) {
     const bpg = PRES_BYTES_PER_GENE, oA = PRES_NAME_IDX[name] * bpg;
     const nGenes = Math.min(NAMES.length, PRES_BITS.length / bpg);
     const out = [];
+    const m = PRES_KEEP;
     for (let g = 0; g < nGenes; g++) {
         if (NAMES[g] === name) continue;
         const oB = g * bpg;
         let inter = 0, uni = 0;
         for (let k = 0; k < bpg; k++) {
-            const a = PRES_BITS[oA + k], b = PRES_BITS[oB + k];
+            const a = m ? PRES_BITS[oA + k] & m[k] : PRES_BITS[oA + k], b = m ? PRES_BITS[oB + k] & m[k] : PRES_BITS[oB + k];
             inter += POPCOUNT8[a & b];
             uni += POPCOUNT8[a | b];
         }
@@ -1762,7 +1809,7 @@ function getFullPartners(name) {
 
 async function loadPartnersGraph() {
     try {
-        const resp = await fetch('network_partners_eggnog.bin?v=' + DATA_VERSION);
+        const resp = await fetch(`network_partners_${DATASET}.bin?v=` + DATA_VERSION);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const buf = await resp.arrayBuffer();
 
@@ -3636,8 +3683,18 @@ document.getElementById('layout-select').addEventListener('change', function() {
 let TREE_LAYOUT = null;
 let TREE_PRESENCE_BUFFER = null;
 // Dollo (COUNT) events per gene: where each gene was gained / lost on the tree.
-let TREE_EVENTS = null;
+let TREE_EVENTS = null;      // loss events in use: TREE_EVENTS_RAW minus BUSCO-filtered terminal losses
+let TREE_EVENTS_RAW = null;  // as loaded from tree_events_eggnog.bin
 let TREE_SHOW_LOSSES = true;
+// BUSCO filter: species (leaf index) with completeness < TREE_BUSCO_MIN are hidden from the
+// tree and alignments, and their terminal-branch losses are dropped (see applyBuscoMask).
+let TREE_BUSCO_MIN = Number(DATA.busco_min) || 0;
+// Relative rule: also require C more than this many points below the species' phylum median,
+// so lineages that are low as a whole (Microsporidia, Apicomplexa, ...) are kept. -1 = off.
+const BUSCO_PHYLUM_MARGIN_DEFAULT = 15;
+let TREE_BUSCO_MARGIN = DATA.busco_phylum_margin !== undefined ? Number(DATA.busco_phylum_margin) : BUSCO_PHYLUM_MARGIN_DEFAULT;
+let TREE_BUSCO_HIDE = null;  // Uint8Array per leaf, or null when nothing is hidden
+let TREE_BUSCO_NHIDDEN = 0;
 let TREE_GENE_IDX = {};
 let TREE_SELECTED_GENES = [];
 let TREE_TAX_LEVEL = 'kingdom';
@@ -3702,7 +3759,9 @@ function getDolloPartners(gene) {
     const out = [];
     shared.forEach((inter, g) => {
         const uni = own.size + (offsets[g + 1] - offsets[g]) - inter;
-        if (inter > 0 && uni > 0) out.push({ n: names[g], j: inter / uni, l: GM[names[g]] || 0 });
+        // With the BUSCO filter on, show the filtered loss count the score was computed from
+        const nl = TREE_BUSCO_NHIDDEN ? offsets[g + 1] - offsets[g] : (GM[names[g]] || 0);
+        if (inter > 0 && uni > 0) out.push({ n: names[g], j: inter / uni, l: nl });
     });
     out.sort((x, y) => (y.j - x.j) || x.n.localeCompare(y.n));
     DOLLO_PARTNER_CACHE.set(gene, out);
@@ -3873,7 +3932,7 @@ function loadTreeAssets() {
                 const nG = new DataView(eBuf).getUint32(4, true);
                 const offsets = new Uint32Array(eBuf, 8, nG + 1);
                 const gainStart = 8 + (nG + 1) * 4;
-                TREE_EVENTS = {
+                TREE_EVENTS_RAW = TREE_EVENTS = {
                     offsets,
                     gains: new Uint16Array(eBuf, gainStart, nG),
                     losses: new Uint16Array(eBuf, gainStart + nG * 2, offsets[nG]),
@@ -3885,6 +3944,7 @@ function loadTreeAssets() {
             layout.gene_names.forEach((name, i) => { TREE_GENE_IDX[name] = i; });
             TREE_LAYOUT = layout;
             buildTreeIndex();
+            applyBuscoMask();
         })().catch(err => { TREE_ASSETS_PROMISE = null; throw err; });
     }
     return TREE_ASSETS_PROMISE;
@@ -3911,7 +3971,87 @@ async function initTreeView() {
     renderCircularTree();
 }
 
+function buscoOf(sp) {
+    return BUSCO[String(sp)] || null;
+}
+
+// Same rule as masked_species() in pipeline/helpers/build_eggnog_busco_dataset.py
+function buscoHidden(sp) {
+    if (!TREE_BUSCO_MIN) return false;
+    const b = BUSCO[String(sp)];
+    if (!b || b[0] >= TREE_BUSCO_MIN) return false;
+    if (TREE_BUSCO_MARGIN < 0) return true;
+    return b[5] !== null && b[5] !== undefined && b[0] < b[5] - TREE_BUSCO_MARGIN;
+}
+
+// Recompute the hidden leaves and the loss events for TREE_BUSCO_MIN. A hidden species'
+// terminal-branch losses are its own absence calls, which BUSCO says are not trustworthy;
+// losses on internal branches (shared by a clade) are kept.
+function applyBuscoMask() {
+    if (!TREE_LAYOUT) return;
+    const nL = TREE_LAYOUT.n_leaves;
+    let hide = new Uint8Array(nL), n = 0;
+    if (TREE_BUSCO_MIN > 0) {
+        for (let i = 0; i < nL; i++) if (buscoHidden(TREE_LAYOUT.leaf_species[i])) { hide[i] = 1; n++; }
+    }
+    TREE_BUSCO_HIDE = n ? hide : null;
+    TREE_BUSCO_NHIDDEN = n;
+    // Presence Jaccard (sidebar co-presence, matrix) leaves the hidden species out too
+    if (n) {
+        PRES_KEEP = new Uint8Array(Math.ceil(nL / 8)).fill(255);
+        for (let i = 0; i < nL; i++) if (hide[i]) PRES_KEEP[i >> 3] &= ~(1 << (i & 7));
+    } else PRES_KEEP = null;
+    for (const k in FULL_PARTNER_CACHE) delete FULL_PARTNER_CACHE[k];
+    if (TREE_EVENTS_RAW) {
+        if (!n) {
+            TREE_EVENTS = TREE_EVENTS_RAW;
+        } else {
+            const nodeHidden = new Uint8Array(TREE_LAYOUT.nodes.length);
+            for (let i = 0; i < nL; i++) if (hide[i]) nodeHidden[TREE_IDX.leafNode[i]] = 1;
+            const { offsets, losses, gains } = TREE_EVENTS_RAW;
+            const nG = offsets.length - 1;
+            const off = new Uint32Array(nG + 1);
+            const out = new Uint16Array(losses.length);
+            let k = 0;
+            for (let g = 0; g < nG; g++) {
+                for (let j = offsets[g]; j < offsets[g + 1]; j++) if (!nodeHidden[losses[j]]) out[k++] = losses[j];
+                off[g + 1] = k;
+            }
+            TREE_EVENTS = { offsets: off, gains, losses: out.subarray(0, k) };
+        }
+    }
+    DOLLO_PARTNER_CACHE.clear();
+    DOLLO_LOSS_INDEX = null;
+    const box = document.getElementById('tree-busco-min');
+    if (box && Number(box.value) !== TREE_BUSCO_MIN) box.value = TREE_BUSCO_MIN;
+    const rel = document.getElementById('tree-busco-rel');
+    if (rel) rel.checked = TREE_BUSCO_MARGIN >= 0;
+    const cnt = document.getElementById('tree-busco-count');
+    if (cnt) cnt.textContent = n ? `(${n.toLocaleString()} hidden)` : '';
+}
+
+function setTreeBuscoMin(v) {
+    v = Math.max(0, Math.min(100, Number(v) || 0));
+    TREE_BUSCO_MIN = v;
+    applyBuscoMask();
+    if (TREE_LAYOUT) {
+        resetTreeZoom();
+        renderCircularTree();
+    }
+    if (MSA && document.getElementById('msa-modal').style.display === 'flex') msaApplyTaxFilter();
+    if (selectedGene) renderSidebar(selectedGene);
+}
+window.setTreeBuscoMin = setTreeBuscoMin;
+
+function setTreeBuscoRelative(on) {
+    TREE_BUSCO_MARGIN = on ? BUSCO_PHYLUM_MARGIN_DEFAULT : -1;
+    setTreeBuscoMin(TREE_BUSCO_MIN);
+}
+window.setTreeBuscoRelative = setTreeBuscoRelative;
+
 function getTreeGeneEvents(geneName) {
+    const he = hmmTreeEvents(geneName);
+    if (he) return he;
     const gi = TREE_GENE_IDX[geneName];
     if (!TREE_EVENTS || gi === undefined) return { gain: null, losses: [] };
     const g = TREE_EVENTS.gains[gi];
@@ -3937,8 +4077,164 @@ function treeNodeLabel(node) {
     return `${node.name || 'Unnamed clade'} (${n.toLocaleString()} species)`;
 }
 
+// ---- HMM filter: per-protein HMM E-values (hmm_scores_eggnog/<GENE>.json, built by
+// pipeline/helpers/export_hmm_scores_web.py from 05_hmm_scores.py). When on, a species has a
+// gene if at least one of its eggNOG proteins passes the chosen profile at E <= HMM.evalue,
+// and the gene's Dollo gain/losses are recomputed here from that presence. Off = the
+// dataset's own presence calls. Genes without a scores file always keep the dataset calls.
+const HMM_BASE_URL = 'hmm_scores_eggnog/';
+const HMM = { on: false, profile: 'panther', evalue: 1e-3, scores: new Map(), missing: new Set(), cache: new Map() };
+
+async function hmmLoad(gene) {
+    if (HMM.scores.has(gene)) return HMM.scores.get(gene);
+    if (HMM.missing.has(gene)) return null;
+    try {
+        const r = await fetch(HMM_BASE_URL + encodeURIComponent(gene.replace(/\//g, '_')) + '.json?v=' + DATA_VERSION);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        HMM.scores.set(gene, d);
+        return d;
+    } catch (e) {
+        HMM.missing.add(gene);
+        return null;
+    }
+}
+
+// Score row: [leaf index (-1 = not on the tree), protein id, PANTHER E, Pfam any-domain E, Pfam all-domain E]
+// (null E = not reported by hmmsearch). A gene with no model for the chosen profile is not filtered.
+function hmmRowPasses(d, row) {
+    if (HMM.profile === 'none') return true;
+    const hasModel = HMM.profile === 'panther' ? !!d.panther : !!(d.pfam && d.pfam.length);
+    if (!hasModel) return true;
+    const e = row[HMM.profile === 'panther' ? 2 : HMM.profile === 'pfam_any' ? 3 : 4];
+    return e !== null && e <= HMM.evalue;
+}
+
+function hmmKey(gene) {
+    return `${gene}|${HMM.profile}|${HMM.evalue}|${TREE_BUSCO_MIN}`;
+}
+
+function hmmTreePresence(gene) {
+    if (!HMM.on || !TREE_LAYOUT) return null;
+    const d = HMM.scores.get(gene);
+    if (!d) return null;
+    let c = HMM.cache.get(hmmKey(gene));
+    if (!c) {
+        const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
+        for (const row of d.p) if (row[0] >= 0 && hmmRowPasses(d, row)) pres[row[0]] = 1;
+        HMM.cache.set(hmmKey(gene), c = { pres });
+    }
+    return c.pres.slice(); // callers may modify their copy
+}
+
+// Dollo for one gene: a single gain at the smallest clade holding every species that has it,
+// losses at the largest clades below the gain without it (BUSCO-hidden species' own losses dropped).
+function hmmTreeEvents(gene) {
+    if (!HMM.on || !TREE_LAYOUT || !TREE_IDX || !HMM.scores.has(gene)) return null;
+    hmmTreePresence(gene);
+    const c = HMM.cache.get(hmmKey(gene));
+    if (!c.events) {
+        const pres = c.pres, nL = pres.length, ps = new Uint32Array(nL + 1);
+        for (let i = 0; i < nL; i++) ps[i + 1] = ps[i] + pres[i];
+        const total = ps[nL];
+        const byId = TREE_IDX.byId;
+        const cnt = n => n.leaf ? pres[n.leaf_idx] : ps[n.l1 + 1] - ps[n.l0];
+        let gain = null;
+        const losses = [];
+        if (total) {
+            let n = byId[TREE_IDX.rootId];
+            for (;;) {
+                const next = (n.c || []).map(id => byId[id]).find(ch => cnt(ch) === total);
+                if (!next) break;
+                n = next;
+            }
+            gain = n.id;
+            const stack = [n];
+            while (stack.length) {
+                const x = stack.pop();
+                for (const id of (x.c || [])) {
+                    const ch = byId[id];
+                    if (cnt(ch) === 0) {
+                        if (!(ch.leaf && TREE_BUSCO_HIDE && TREE_BUSCO_HIDE[ch.leaf_idx])) losses.push(ch.id);
+                    } else if (!ch.leaf) stack.push(ch);
+                }
+            }
+        }
+        c.events = { gain, losses };
+    }
+    return { gain: c.events.gain, losses: c.events.losses.slice() };
+}
+
+// Protein ids and species passing for the alignment viewer
+function hmmMsaPass(gene) {
+    const d = HMM.on ? HMM.scores.get(gene) : null;
+    if (!d) return null;
+    const prot = new Set(), known = new Set(), sp = new Set();
+    for (const row of d.p) {
+        const id = String(row[1]);
+        known.add(id);
+        if (hmmRowPasses(d, row)) { prot.add(id); sp.add(id.split('.')[0]); }
+    }
+    return { prot, known, sp };
+}
+
+function hmmMsaRowPasses(pass, r) {
+    const full = `${r.sp}.${r.id}`;
+    if (pass.known.has(full)) return pass.prot.has(full);
+    if (r.id && pass.known.has(String(r.id))) return pass.prot.has(String(r.id));
+    return pass.sp.has(String(r.sp));
+}
+
+function hmmUpdateStatus() {
+    const el = document.getElementById('tree-hmm-status');
+    if (!el) return;
+    if (!HMM.on) { el.textContent = ''; return; }
+    const parts = [], none = [];
+    for (const g of TREE_SELECTED_GENES) {
+        const d = HMM.scores.get(g);
+        if (!d) { if (HMM.missing.has(g)) none.push(g); continue; }
+        const all = new Set(), kept = new Set();
+        for (const row of d.p) {
+            if (row[0] < 0) continue;
+            all.add(row[0]);
+            if (hmmRowPasses(d, row)) kept.add(row[0]);
+        }
+        parts.push(`${g} ${kept.size.toLocaleString()}/${all.size.toLocaleString()}`);
+    }
+    el.textContent = (parts.length ? '(' + parts.join(', ') + ' species)' : '') +
+        (none.length ? ` no scores: ${none.join(', ')}` : '');
+    el.title = 'Species kept by the filter / species with any eggNOG member. Genes listed under "no scores" keep the dataset presence calls.';
+}
+
+async function hmmRefresh() {
+    if (HMM.on) {
+        const genes = new Set(TREE_SELECTED_GENES);
+        if (MSA && MSA.data) genes.add(MSA.data.g);
+        await Promise.all([...genes].map(hmmLoad));
+    }
+    hmmUpdateStatus();
+    if (MSA) MSA._presCache = null;
+    if (TREE_LAYOUT) renderCircularTree();
+    if (typeof currentMode !== 'undefined' && (currentMode === 'tree' || CURRENT_SIDEBAR_TAB === 'matrix')) renderTreeSidebar();
+    if (MSA && document.getElementById('msa-modal').style.display === 'flex') msaApplyTaxFilter();
+}
+
+function setHmmFilter() {
+    HMM.on = document.getElementById('tree-hmm-on').checked;
+    HMM.profile = document.getElementById('tree-hmm-profile').value;
+    const box = document.getElementById('tree-hmm-evalue');
+    const v = Number(box.value);
+    if (Number.isFinite(v) && v > 0) HMM.evalue = v;
+    else box.value = HMM.evalue;
+    box.disabled = HMM.profile === 'none';
+    hmmRefresh();
+}
+window.setHmmFilter = setHmmFilter;
+
 function getTreeGenePresence(geneName) {
     if (!TREE_LAYOUT) return new Uint8Array(0);
+    const hp = hmmTreePresence(geneName);
+    if (hp) return hp;
     const nLeaves = TREE_LAYOUT.n_leaves || 0;
     if (TREE_GENE_IDX[geneName] === undefined || !TREE_PRESENCE_BUFFER) {
         return new Uint8Array(nLeaves);
@@ -3994,6 +4290,7 @@ function addTreeGene(geneName) {
     renderTreeChips();
     if (TREE_LAYOUT) renderCircularTree();
     if (currentMode === 'tree' || CURRENT_SIDEBAR_TAB === 'matrix') renderTreeSidebar();
+    if (HMM.on) hmmRefresh(); // load its HMM scores and redraw with the filter
     showTreeToast(`Added ${clean} to Species Tree (${TREE_SELECTED_GENES.length} on tree)`);
 }
 
@@ -4191,13 +4488,17 @@ function computeTreeView(prefixSums) {
     const { byId, depth } = TREE_IDX;
     const nL = TREE_LAYOUT.n_leaves;
 
-    // Union mask: leaves with at least one selected gene
+    // Leaf mask: leaves with at least one selected gene (union filter), minus
+    // BUSCO-hidden species (their presence is already zeroed in prefixSums)
     let keep = null, U = null;
-    if (TREE_UNION_ONLY && prefixSums.length > 0) {
+    const unionOn = TREE_UNION_ONLY && prefixSums.length > 0;
+    const hide = TREE_BUSCO_HIDE;
+    if (unionOn || hide) {
         keep = new Uint8Array(nL);
         U = new Uint32Array(nL + 1);
         for (let i = 0; i < nL; i++) {
-            for (const ps of prefixSums) {
+            if (!unionOn) keep[i] = hide[i] ? 0 : 1;
+            else for (const ps of prefixSums) {
                 if (ps[i + 1] > ps[i]) { keep[i] = 1; break; }
             }
             U[i + 1] = U[i] + keep[i];
@@ -4211,7 +4512,7 @@ function computeTreeView(prefixSums) {
     const rootId = treeFocusId();
 
     // Under the union filter a single gene is present everywhere, so nothing would vary
-    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0 && !(keep && prefixSums.length === 1);
+    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0 && !(keep && unionOn && prefixSums.length === 1);
     const isUniform = n => {
         const size = shownN(n);
         for (const ps of prefixSums) {
@@ -4308,7 +4609,7 @@ function computeTreeView(prefixSums) {
         nodeR[id] = (byId[id].leaf && !phylo) ? R1 : R0 + (R1 - R0) * (depth[id] - d0) / maxD;
     });
 
-    return { rootId, visible, units, collapsed, parent, drawId, keep, shownN, leafA0, leafA1, nodeA, nodeR, prefixSums };
+    return { rootId, visible, units, collapsed, parent, drawId, keep, unionOn: unionOn && !!keep, shownN, leafA0, leafA1, nodeA, nodeR, prefixSums };
 }
 
 // Contiguous runs of one taxon at `level` over the shown leaves in l0..l1,
@@ -4362,7 +4663,11 @@ function renderCircularTree(scaleOptions = {}) {
     const nLeaves = TREE_LAYOUT.n_leaves;
     const { byId } = TREE_IDX;
 
-    const presenceVectors = TREE_SELECTED_GENES.map(g => getTreeGenePresence(g));
+    const presenceVectors = TREE_SELECTED_GENES.map(g => {
+        const v = getTreeGenePresence(g);
+        if (TREE_BUSCO_HIDE) for (let i = 0; i < v.length; i++) if (TREE_BUSCO_HIDE[i]) v[i] = 0;
+        return v;
+    });
     // Prefix sums give O(1) "how many leaves in [l0, l1] have the gene" per node.
     const prefixSums = presenceVectors.map(pVec => {
         const ps = new Uint32Array(pVec.length + 1);
@@ -4403,7 +4708,8 @@ function renderCircularTree(scaleOptions = {}) {
     svgParts.push(`<style>#tree-svg .tree-hit:hover{stroke:rgba(56,189,248,0.35)} #tree-svg .tree-wedge:hover{fill-opacity:0.6} #tree-svg .tree-clade-hit:hover{opacity:0.75}</style>`);
     const taxLabel = treeLevelLabel(TREE_TAX_LEVEL);
     const nFocus = view.shownN(focusNode);
-    const unionNote = view.keep ? (TREE_SELECTED_GENES.length > 1 ? ' with any of them' : ' with it') : '';
+    const unionNote = (view.unionOn ? (TREE_SELECTED_GENES.length > 1 ? ' with any of them' : ' with it') : '') +
+        (TREE_BUSCO_NHIDDEN ? `, BUSCO ≥ ${TREE_BUSCO_MIN}%` : '');
     const scopeText = isFocused
         ? `${treeCladeName(focusNode)} (${nFocus.toLocaleString()} species${unionNote})`
         : `${nFocus.toLocaleString()} species${unionNote}`;
@@ -5051,6 +5357,12 @@ function treeRevealFoundLeaf() {
         if (cb) cb.checked = false;
         showTreeToast(`${treeSpeciesName(i)} has none of the selected genes: showing all species`);
     }
+    if (TREE_BUSCO_HIDE && TREE_BUSCO_HIDE[i]) {
+        const b = buscoOf(TREE_LAYOUT.leaf_species[i]);
+        TREE_BUSCO_MIN = 0;
+        applyBuscoMask();
+        showTreeToast(`${treeSpeciesName(i)} has BUSCO ${b ? b[0] : '?'}%: BUSCO filter turned off`);
+    }
 }
 // ---- Alignment viewer: human-referenced MSA per gene (Jalview-style) ----
 // Files: MSA_BASE_URL + GENE + '.json.gz' = { g, og, ref:{acc,len}, dom:[{acc,id,name,start,end}],
@@ -5271,6 +5583,9 @@ function msaApplyTaxFilter() {
     const keep = msaCenterHumanPos();
     const v = MSA.taxValue;
     MSA.rows = v ? [MSA.allRows[0], ...MSA.allRows.slice(1).filter(r => msaTaxon(r.sp, MSA_TAX_LEVEL) === v)] : MSA.allRows.slice();
+    if (TREE_BUSCO_MIN > 0) MSA.rows = [MSA.rows[0], ...MSA.rows.slice(1).filter(r => !buscoHidden(r.sp))];
+    const hmmPass = hmmMsaPass(MSA.data.g);
+    if (hmmPass) MSA.rows = [MSA.rows[0], ...MSA.rows.slice(1).filter(r => hmmMsaRowPasses(hmmPass, r))];
     const conds = Object.entries(MSA_COPRES);
     if (conds.length) {
         MSA.rows = [MSA.rows[0], ...MSA.rows.slice(1).filter(r =>
@@ -5298,14 +5613,14 @@ async function openAlignmentViewer(gene) {
     MSA = null;
     msaDrawAll();
     try {
-        const [data] = await Promise.all([msaFetch(gene), msaLoadLayout()]);
+        const [data] = await Promise.all([msaFetch(gene), msaLoadLayout(), HMM.on ? hmmLoad(gene) : null]);
         const opts = MSA_OPTS_DEFAULT();
         const allRows = msaOrderRows(data.rows.slice());
         MSA = { data, allRows, rows: allRows.slice(), opts, taxValue: '' };
         msaFillTaxonFilter();
         msaFillGroupSelect();
         msaFillCopresence();
-        if (Object.keys(MSA_COPRES).length) msaApplyTaxFilter();
+        if (Object.keys(MSA_COPRES).length || TREE_BUSCO_MIN > 0 || (HMM.on && HMM.scores.has(gene))) msaApplyTaxFilter();
         MSA.rows = msaGroupRows(MSA.rows);
         msaComputeGroups();
         msaPrepare();
@@ -5320,6 +5635,31 @@ async function openAlignmentViewer(gene) {
         document.getElementById('msa-status').textContent = err.message;
         msaDrawAll(err.message);
     }
+}
+
+// FASTA of the rows shown (filters applied). mode: 'aligned' = visible columns,
+// 'aligned-all' = every alignment column, 'unaligned' = gaps stripped
+function msaDownloadFasta(mode) {
+    if (!mode || !MSA || !MSA.rows || !MSA.rows.length) return;
+    const lines = [];
+    for (const r of MSA.rows) {
+        let s = r.s;
+        if (mode === 'aligned') s = MSA.cols.map(c => s[c]).join('');
+        else if (mode === 'unaligned') s = s.replace(/[-.]/g, '');
+        if (mode === 'unaligned' && !s) continue;
+        lines.push(`>${r.sp}${r.id ? '|' + r.id : ''}`);
+        for (let i = 0; i < s.length; i += 60) lines.push(s.slice(i, i + 60));
+    }
+    const gene = (MSA.data.g || 'alignment').replace(/[^\w.-]+/g, '_');
+    const tax = MSA.taxValue ? '_' + MSA.taxValue.replace(/[^\w.-]+/g, '_') : '';
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/x-fasta' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${gene}_${DATASET}${tax}_${mode}.fasta`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function closeAlignmentViewer() {
@@ -5875,6 +6215,12 @@ function setupTreeTooltips() {
             const lineage = (TREE_LAYOUT.tax_levels || []).map(lv => taxInfo[lv]).filter((v, i, arr) => v && v !== arr[i - 1]);
             if (lineage.length) {
                 html += `<span style="color:${subCol}; font-size:10px;">${lineage.join(' &rarr; ')}</span><br>`;
+            }
+            const bu = buscoOf(sp);
+            if (bu) {
+                const bCol = bu[0] >= 90 ? presCol : bu[0] >= 80 ? '#f59e0b' : '#f87171';
+                const med = (bu[5] !== null && bu[5] !== undefined) ? ` · phylum median ${bu[5]}%` : '';
+                html += `<span style="color:${subCol}; font-size:10px;">BUSCO <strong style="color:${bCol};">C ${bu[0]}%</strong> · F ${bu[1]}% · M ${bu[2]}%${med} (${bu[3]})</span><br>`;
             }
             html += `<div style="margin-top:6px; border-top:1px solid ${borderCol}; padding-top:4px;">`;
             TREE_SELECTED_GENES.forEach((gName, gI) => {
@@ -7391,8 +7737,8 @@ document.getElementById('gene-filter').addEventListener('change', function() {
 // reload against a different ?dataset= is far lower-risk than auditing
 // every one of them to reset cleanly.
 function switchDataset(value) {
-    if (value === 'eggnog') {
-        location.href = 'eggnog.html';
+    if (value === 'eggnog' || value.startsWith('eggnog_')) {
+        location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
     // For orthogroup/ortholog, go to index.html with param
@@ -7410,6 +7756,13 @@ function switchDataset(value) {
 function initApp() {
     const sel = document.getElementById('dataset-select');
     if (sel) sel.value = DATASET;
+    const bMin = document.getElementById('tree-busco-min');
+    if (bMin) bMin.value = TREE_BUSCO_MIN;
+    const bRel = document.getElementById('tree-busco-rel');
+    if (bRel) bRel.checked = TREE_BUSCO_MARGIN >= 0;
+    // The BUSCO filter needs the tree's leaf order; with it on from the start, load that now
+    // so the sidebar's presence/co-loss scores are filtered before the tree is opened.
+    if (TREE_BUSCO_MIN > 0) loadTreeAssets().then(() => { if (selectedGene) renderSidebar(selectedGene); }).catch(() => {});
     applySiteTheme(SITE_THEME);
     initCy();
     loadPartnersGraph();

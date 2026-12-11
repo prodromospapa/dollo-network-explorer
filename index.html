@@ -3,7 +3,12 @@
 <head>
 <script>
 // EggNOG is the default dataset: a bare index.html opens eggnog.html
-if (!new URLSearchParams(location.search).get('dataset')) location.replace('eggnog.html' + location.hash);
+// (as do the EggNOG variants, e.g. ?dataset=eggnog_busco80)
+{
+    const ds = new URLSearchParams(location.search).get('dataset');
+    if (!ds) location.replace('eggnog.html' + location.hash);
+    else if (ds === 'eggnog' || ds.startsWith('eggnog_')) location.replace('eggnog.html' + (ds === 'eggnog' ? '' : '?dataset=' + ds) + location.hash);
+}
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -924,6 +929,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
         <label for="dataset-select" style="font-size:11px; color:#8892b0; font-weight:600; margin-right:4px;">Data:</label>
         <select id="dataset-select" onchange="switchDataset(this.value)">
             <option value="eggnog" >EggNOG Full (12,525 species)</option>
+            <option value="eggnog_busco80" title="EggNOG with poorly assembled eukaryotic proteomes filtered: BUSCO completeness below 80% and more than 15 points below their phylum median (77 species). Their own (terminal-branch) losses are ignored and they are left out of the presence scores.">EggNOG Full, BUSCO-filtered</option>
             <option value="orthogroup" selected>TCS Orthogroups (196 species)</option>
             <option value="ortholog">TCS Pure orthologs (196 species)</option>
         </select>
@@ -1211,6 +1217,14 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 </select>
             </label>
             
+            <label title="Download the sequences of the species currently shown (taxon and co-presence filters applied) as FASTA">Download:
+                <select id="msa-download" onchange="msaDownloadFasta(this.value); this.value='';">
+                    <option value="" selected>FASTA&hellip;</option>
+                    <option value="aligned">Aligned (columns as shown)</option>
+                    <option value="aligned-all">Aligned (all columns)</option>
+                    <option value="unaligned">Unaligned sequences</option>
+                </select>
+            </label>
             <span id="msa-copres" title="Keep species by whether they also have the other genes on the tree (same presence calls as the tree)"></span>
             <div id="msa-goto-wrap">
                 <input type="text" id="msa-goto" placeholder="Find species, domain or position…" autocomplete="off" spellcheck="false" style="width:240px;">
@@ -1331,6 +1345,7 @@ window.setupTreeSearch = setupTreeSearch;
 window.clearTreeSpeciesFind = clearTreeSpeciesFind;
 window.openAlignmentViewer = openAlignmentViewer;
 window.closeAlignmentViewer = closeAlignmentViewer;
+window.msaDownloadFasta = msaDownloadFasta;
 window.msaSetOption = msaSetOption;
 window.msaZoom = msaZoom;
 window.msaGoto = msaGoto;
@@ -5265,6 +5280,31 @@ async function openAlignmentViewer(gene) {
     }
 }
 
+// FASTA of the rows shown (filters applied). mode: 'aligned' = visible columns,
+// 'aligned-all' = every alignment column, 'unaligned' = gaps stripped
+function msaDownloadFasta(mode) {
+    if (!mode || !MSA || !MSA.rows || !MSA.rows.length) return;
+    const lines = [];
+    for (const r of MSA.rows) {
+        let s = r.s;
+        if (mode === 'aligned') s = MSA.cols.map(c => s[c]).join('');
+        else if (mode === 'unaligned') s = s.replace(/[-.]/g, '');
+        if (mode === 'unaligned' && !s) continue;
+        lines.push(`>${r.sp}${r.id ? '|' + r.id : ''}`);
+        for (let i = 0; i < s.length; i += 60) lines.push(s.slice(i, i + 60));
+    }
+    const gene = (MSA.data.g || 'alignment').replace(/[^\w.-]+/g, '_');
+    const tax = MSA.taxValue ? '_' + MSA.taxValue.replace(/[^\w.-]+/g, '_') : '';
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/x-fasta' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${gene}_${DATASET}${tax}_${mode}.fasta`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function closeAlignmentViewer() {
     document.getElementById('msa-modal').style.display = 'none';
 }
@@ -7333,8 +7373,8 @@ document.getElementById('gene-filter').addEventListener('change', function() {
 // reload against a different ?dataset= is far lower-risk than auditing
 // every one of them to reset cleanly.
 function switchDataset(value) {
-    if (value === 'eggnog') {
-        location.href = 'eggnog.html';
+    if (value === 'eggnog' || value.startsWith('eggnog_')) {
+        location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
     // For orthogroup/ortholog, go to index.html with param
