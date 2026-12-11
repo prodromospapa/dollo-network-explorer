@@ -7921,6 +7921,7 @@ async function switchDataset(value) {
             syncDatasetControls();
             return;
         }
+        saveCarry();
         location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
@@ -7932,6 +7933,7 @@ async function switchDataset(value) {
     const url = new URL(location.origin + basePath + location.search);
     // index.html without ?dataset= redirects to eggnog.html (the default), so name the TCS dataset explicitly
     url.searchParams.set('dataset', value);
+    saveCarry();
     location.href = url.toString();
 }
 function switchDataSource(src) {
@@ -7954,6 +7956,78 @@ window.switchDataSource = switchDataSource;
 window.switchMembers = switchMembers;
 window.setDatasetBusco = setDatasetBusco;
 
+// ---- Keep the selection across a dataset switch (TCS <-> EggNOG, homologs <-> orthologs) ----
+// The page reloads on a switch; the network gene, the tree genes and the view ride along in
+// sessionStorage. Genes the new dataset does not have are listed in a notice, not dropped silently.
+const CARRY_KEY = 'dne_carry';
+function saveCarry() {
+    try {
+        sessionStorage.setItem(CARRY_KEY, JSON.stringify({
+            from: DATASET, view: currentMode, gene: selectedGene, tree: TREE_SELECTED_GENES.slice(),
+        }));
+    } catch (e) { /* storage blocked: switch without carrying */ }
+}
+function showCarryNotice(msg) {
+    let el = document.getElementById('carry-notice');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'carry-notice';
+        el.style.cssText = 'position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:2000; max-width:640px; ' +
+            'background:#3b2a0b; color:#fde68a; border:1px solid #b45309; border-radius:6px; padding:7px 34px 7px 12px; ' +
+            'font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,0.4);';
+        document.body.appendChild(el);
+    }
+    el.innerHTML = '';
+    el.appendChild(document.createTextNode(msg));
+    const x = document.createElement('span');
+    x.textContent = '×';
+    x.title = 'Dismiss';
+    x.style.cssText = 'position:absolute; right:10px; top:4px; cursor:pointer; font-size:16px;';
+    x.onclick = () => { el.style.display = 'none'; };
+    el.appendChild(x);
+    el.style.display = 'block';
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.style.display = 'none'; }, 15000);
+}
+async function restoreCarry() {
+    let c = null;
+    try { c = JSON.parse(sessionStorage.getItem(CARRY_KEY) || 'null'); sessionStorage.removeItem(CARRY_KEY); } catch (e) { c = null; }
+    if (!c || c.from === DATASET) return;
+    const known = g => GENE_IDX[g] !== undefined;
+    const missing = [];
+    const miss = g => { if (g && !missing.includes(g)) missing.push(g); };
+    const treeGenes = (c.tree || []).filter(g => known(g) || (miss(g), false));
+    if (treeGenes.length || c.view === 'tree') {
+        try { await loadTreeAssets(); } catch (e) { /* tree failed to load: its own message shows */ }
+        for (const g of treeGenes) {
+            if (TREE_LAYOUT && TREE_GENE_IDX[g] === undefined) { miss(g); continue; }
+            if (!TREE_SELECTED_GENES.includes(g)) TREE_SELECTED_GENES.push(g);
+        }
+        renderTreeChips();
+        if (TREE_LAYOUT) renderCircularTree();
+        if (typeof hmmRefresh === 'function' && TREE_SELECTED_GENES.length) hmmRefresh();
+    }
+    if (c.view === 'tree') {
+        switchView('tree');
+        if (c.gene && known(c.gene)) {
+            selectedGene = c.gene;
+            document.getElementById('search').value = c.gene;
+            renderTreeSidebar();
+        } else miss(c.gene);
+    } else if (c.gene) {
+        if (known(c.gene)) {
+            // the ego network needs the partner lists, which load in the background
+            for (let i = 0; i < 100 && !Object.keys(GM).length; i++) await new Promise(r => setTimeout(r, 150));
+            selectGene(c.gene);
+        } else miss(c.gene);
+    }
+    if (missing.length) {
+        const name = { eggnog: 'EggNOG homologs', eggnog_busco80: 'EggNOG homologs (BUSCO-filtered)', eggnog_ortho: 'EggNOG orthologs',
+                       eggnog_ortho_busco80: 'EggNOG orthologs (BUSCO-filtered)', orthogroup: 'TCS homologs', ortholog: 'TCS orthologs' }[DATASET] || DATASET;
+        showCarryNotice(`Not in ${name}, so not shown: ${missing.join(', ')}`);
+    }
+}
+
 // Init
 function initApp() {
     syncDatasetControls();
@@ -7969,6 +8043,7 @@ function initApp() {
     loadPartnersGraph();
     loadPresenceBits();
     showAllClusters();
+    restoreCarry();
 }
 if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', initApp);
