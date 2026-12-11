@@ -3846,11 +3846,17 @@ function loadTreeAssets() {
     return TREE_ASSETS_PROMISE;
 }
 
+// Pan/zoom, clade clicks and searches are wired once, the first time the tree view opens.
+// (Not keyed on TREE_LAYOUT: the tree data can be loaded earlier, by the BUSCO filter or by
+// genes carried over from another dataset, and the view must still get its handlers.)
+let TREE_VIEW_READY = false;
 async function initTreeView() {
-    if (!TREE_LAYOUT) {
+    if (!TREE_VIEW_READY) {
         document.getElementById('tree-loading').style.display = 'flex';
         try {
             await loadTreeAssets();
+            if (TREE_VIEW_READY) return; // a concurrent call wired it while we waited
+            TREE_VIEW_READY = true;
 
             setupTreePanZoom();
             setupTreeCladeInteractions();
