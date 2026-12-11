@@ -7967,7 +7967,7 @@ function saveCarry() {
         }));
     } catch (e) { /* storage blocked: switch without carrying */ }
 }
-function showCarryNotice(msg) {
+function showCarryNotice(msg, info = false) {
     let el = document.getElementById('carry-notice');
     if (!el) {
         el = document.createElement('div');
@@ -7977,6 +7977,10 @@ function showCarryNotice(msg) {
             'font-size:12px; box-shadow:0 6px 18px rgba(0,0,0,0.4);';
         document.body.appendChild(el);
     }
+    el._info = info;
+    el.style.background = info ? '#0c2a3f' : '#3b2a0b';
+    el.style.color = info ? '#bae6fd' : '#fde68a';
+    el.style.borderColor = info ? '#0369a1' : '#b45309';
     el.innerHTML = '';
     el.appendChild(document.createTextNode(msg));
     const x = document.createElement('span');
@@ -7995,6 +7999,8 @@ async function restoreCarry() {
     if (!c || c.from === DATASET) return;
     const known = g => GENE_IDX[g] !== undefined;
     const missing = [];
+    const carried = [...new Set([c.gene, ...(c.tree || [])].filter(Boolean))];
+    if (carried.length) showCarryNotice('Bringing over ' + carried.join(', ') + '\u2026', true);
     const miss = g => { if (g && !missing.includes(g)) missing.push(g); };
     const treeGenes = (c.tree || []).filter(g => known(g) || (miss(g), false));
     if (treeGenes.length || c.view === 'tree') {
@@ -8021,6 +8027,8 @@ async function restoreCarry() {
             selectGene(c.gene);
         } else miss(c.gene);
     }
+    const note = document.getElementById('carry-notice');
+    if (note && note._info) note.style.display = 'none';
     if (missing.length) {
         const name = { eggnog: 'EggNOG homologs', eggnog_busco80: 'EggNOG homologs (BUSCO-filtered)', eggnog_ortho: 'EggNOG orthologs',
                        eggnog_ortho_busco80: 'EggNOG orthologs (BUSCO-filtered)', orthogroup: 'TCS homologs', ortholog: 'TCS orthologs' }[DATASET] || DATASET;
