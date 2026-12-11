@@ -3,7 +3,7 @@
 <head>
 <script>
 // EggNOG is the default dataset: a bare index.html opens eggnog.html
-// (as do the EggNOG variants, e.g. ?dataset=eggnog_busco80)
+// (as do the EggNOG variants, e.g. ?dataset=eggnog_ortho, eggnog_busco80)
 {
     const ds = new URLSearchParams(location.search).get('dataset');
     if (!ds) location.replace('eggnog.html' + location.hash);
@@ -95,6 +95,28 @@ body {
 .dataset-toggle select:hover {
     border-color: #38bdf8;
 }
+.members-toggle {
+    display: inline-flex;
+    margin-left: 6px;
+    border: 1px solid #3a4570;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.members-toggle button {
+    background: #131a2e;
+    color: #94a3b8;
+    border: 0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+.members-toggle button + button { border-left: 1px solid #3a4570; }
+.members-toggle button:hover { color: #e2e8f0; }
+.members-toggle button.active { background: #38bdf8; color: #0b1020; }
+body.light-theme .members-toggle { border-color: #cbd5e1; }
+body.light-theme .members-toggle button { background: #ffffff; color: #475569; }
+body.light-theme .members-toggle button.active { background: #0284c7; color: #ffffff; }
 .btn-clusters-header {
     background: #1e293b;
     border: 1px solid #38bdf8;
@@ -925,14 +947,16 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
         <button id="btn-view-tree" class="view-btn" onclick="switchView('tree')" title="Species tree and gene presence tracks">Species Tree</button>
     </div>
 
-    <div class="dataset-toggle" title="Which presence/absence calls the whole analysis is built from. Orthogroups: a species counts as 'has this gene' if it has ANY sequence in the same OrthoFinder cluster -- inclusive, may count paralogs as if they were the gene. Pure orthologs: only species where OrthoFinder's gene-tree step confirmed a true speciation-derived ortholog count as present -- stricter, but a large/poorly-resolved gene tree can miss real orthologs (false negatives). See README_presence_matrices.md.">
+    <div class="dataset-toggle" title="Which presence/absence calls the whole analysis (network, modules, tree) is built from.">
         <label for="dataset-select" style="font-size:11px; color:#8892b0; font-weight:600; margin-right:4px;">Data:</label>
-        <select id="dataset-select" onchange="switchDataset(this.value)">
-            <option value="eggnog" >EggNOG Full (12,525 species)</option>
-            <option value="eggnog_busco80" title="EggNOG with poorly assembled eukaryotic proteomes filtered: BUSCO completeness below 80% and more than 15 points below their phylum median (77 species). Their own (terminal-branch) losses are ignored and they are left out of the presence scores.">EggNOG Full, BUSCO-filtered</option>
-            <option value="orthogroup" selected>TCS Orthogroups (196 species)</option>
-            <option value="ortholog">TCS Pure orthologs (196 species)</option>
+        <select id="dataset-select" onchange="switchDataSource(this.value)">
+            <option value="eggnog">EggNOG (12,525 species)</option>
+            <option value="tcs">TCS (196 species)</option>
         </select>
+        <span class="members-toggle" role="group" aria-label="Homologs or orthologs">
+            <button type="button" id="members-homologs" onclick="switchMembers('homologs')" title="Homologs (orthogroup members): a species has the gene if it has any protein in the gene&#39;s orthogroup (EggNOG: the eukaryote-level eggNOG orthogroup; TCS: the OrthoFinder orthogroup). Inclusive: paralogs and domain look-alikes can count as the gene.">Homologs</button>
+            <button type="button" id="members-orthologs" onclick="switchMembers('orthologs')" title="Orthologs: only species with a pairwise ortholog of the human protein (EggNOG: eggNOG 7 speciation-event orthologs, in any of the gene&#39;s families, as listed on eggnogdb.org; TCS: OrthoFinder gene-tree orthologs). Stricter; a poorly resolved gene tree can miss real orthologs.">Orthologs</button>
+        </span>
     </div>
 
     <div class="search-box">
@@ -7372,12 +7396,44 @@ document.getElementById('gene-filter').addEventListener('change', function() {
 // tree presence, current view) is threaded through many call sites, and a
 // reload against a different ?dataset= is far lower-risk than auditing
 // every one of them to reset cleanly.
-function switchDataset(value) {
+// Dataset = source (EggNOG / TCS) x members (homologs = orthogroup, orthologs = pairwise)
+// [x BUSCO-filtered, EggNOG only]:
+//   eggnog, eggnog_busco80, eggnog_ortho, eggnog_ortho_busco80, orthogroup, ortholog (TCS)
+function datasetParts(ds) {
+    if (ds === 'orthogroup' || ds === 'ortholog') return { src: 'tcs', members: ds === 'ortholog' ? 'orthologs' : 'homologs', busco: false };
+    return { src: 'eggnog', members: /^eggnog_ortho/.test(ds) ? 'orthologs' : 'homologs', busco: /_busco\d+$/.test(ds) };
+}
+function datasetName(p) {
+    if (p.src === 'tcs') return p.members === 'orthologs' ? 'ortholog' : 'orthogroup';
+    return 'eggnog' + (p.members === 'orthologs' ? '_ortho' : '') + (p.busco ? '_busco80' : '');
+}
+function syncDatasetControls() {
+    const p = datasetParts(DATASET);
+    const sel = document.getElementById('dataset-select');
+    if (sel) sel.value = p.src;
+    for (const m of ['homologs', 'orthologs']) {
+        const b = document.getElementById('members-' + m);
+        if (b) b.classList.toggle('active', p.members === m);
+    }
+    const bd = document.getElementById('tree-busco-dataset');
+    if (bd) bd.checked = p.busco;
+}
+async function switchDataset(value) {
+    if (value === DATASET) { syncDatasetControls(); return; }
     if (value === 'eggnog' || value.startsWith('eggnog_')) {
+        // EggNOG variants are built by separate cluster jobs: don't navigate to one that isn't there yet
+        let ok = false;
+        try { ok = (await fetch(`data_${value}.json`, { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { ok = false; }
+        if (!ok) {
+            alert('The EggNOG ' + (/_ortho/.test(value) ? 'orthologs ' : '') + (/_busco/.test(value) ? 'BUSCO-filtered ' : '') +
+                  'dataset is still being built. Staying on the current one.');
+            syncDatasetControls();
+            return;
+        }
         location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
-    // For orthogroup/ortholog, go to index.html with param
+    // TCS (orthogroup/ortholog) lives in index.html
     let basePath = location.pathname;
     if (basePath.endsWith('eggnog.html')) {
         basePath = basePath.replace('eggnog.html', 'index.html');
@@ -7387,11 +7443,29 @@ function switchDataset(value) {
     url.searchParams.set('dataset', value);
     location.href = url.toString();
 }
+function switchDataSource(src) {
+    const p = datasetParts(DATASET);
+    p.src = src;
+    if (src === 'tcs') p.busco = false;
+    switchDataset(datasetName(p));
+}
+function switchMembers(m) {
+    const p = datasetParts(DATASET);
+    p.members = m;
+    switchDataset(datasetName(p));
+}
+function setDatasetBusco(on) {
+    const p = datasetParts(DATASET);
+    p.busco = !!on;
+    switchDataset(datasetName(p));
+}
+window.switchDataSource = switchDataSource;
+window.switchMembers = switchMembers;
+window.setDatasetBusco = setDatasetBusco;
 
 // Init
 function initApp() {
-    const sel = document.getElementById('dataset-select');
-    if (sel) sel.value = DATASET;
+    syncDatasetControls();
     applySiteTheme(SITE_THEME);
     initCy();
     loadPartnersGraph();

@@ -97,10 +97,15 @@ def main():
     ap.add_argument("--phylum-margin", type=float, default=15,
                     help="Also require C below its phylum median minus this (-1 = plain cutoff)")
     ap.add_argument("--busco-tsv", default=str(ROOT / "data" / "busco" / "eggnog_busco.tsv"))
-    ap.add_argument("--name", default=None, help="Dataset name (default eggnog_busco<min>)")
+    ap.add_argument("--name", default=None, help="Dataset name (default <base>_busco<min>)")
+    ap.add_argument("--base", default="eggnog",
+                    help="Unmasked dataset to start from: eggnog (orthogroup homologs, "
+                         "cache_eggnog_full) or eggnog_ortho (pairwise orthologs, cache_eggnog_ortho). "
+                         "Its history_bits.npz and tree_presence_<base>.bin are used.")
     ap.add_argument("--skip-leiden", action="store_true")
     args = ap.parse_args()
-    name = args.name or f"eggnog_busco{args.busco_min:g}"
+    name = args.name or f"{args.base}_busco{args.busco_min:g}"
+    base_cache = ROOT / ("cache_eggnog_full" if args.base == "eggnog" else f"cache_{args.base}")
     cache = ROOT / f"cache_{name}"
     ddir = ROOT / "data" / f"{name}_dataset"
     cache.mkdir(exist_ok=True)
@@ -117,7 +122,7 @@ def main():
     print(f"Filtering {len(masked)} species with BUSCO < {args.busco_min:g}%{rule}")
 
     # ---- Dollo loss Jaccard with the masked terminal branches cleared ----
-    hist_genes, n_nodes, bits = load_npz(str(ROOT / "cache_eggnog_full" / "history_bits.npz"))
+    hist_genes, n_nodes, bits = load_npz(str(base_cache / "history_bits.npz"))
     order = sorted(range(len(hist_genes)), key=hist_genes.__getitem__)
     genes = [hist_genes[i] for i in order]
     L = unpack(bits["loss"], n_nodes)[order]
@@ -147,7 +152,7 @@ def main():
     # ---- Presence Jaccard without the masked species (network partners) ----
     base = json.loads((ROOT / "data_eggnog.json").read_text())
     names = base["names"]
-    raw = (ROOT / "tree_presence_eggnog.bin").read_bytes()
+    raw = (ROOT / f"tree_presence_{args.base}.bin").read_bytes()
     assert raw[:4] == b"DLTP"
     n_genes, n_leaves = struct.unpack("<IH", raw[4:10])
     assert n_genes == len(names)
@@ -188,6 +193,7 @@ def main():
         "busco_min": args.busco_min,
         "busco_phylum_margin": args.phylum_margin,
         "busco_filtered": [r["taxid"] for r in masked],
+        "members": "orthologs" if args.base == "eggnog_ortho" else "homologs",
     })
     out = ROOT / f"data_{name}.json"
     out.write_text(json.dumps(blob, separators=(",", ":")))

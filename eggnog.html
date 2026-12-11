@@ -86,6 +86,28 @@ body {
 .dataset-toggle select:hover {
     border-color: #38bdf8;
 }
+.members-toggle {
+    display: inline-flex;
+    margin-left: 6px;
+    border: 1px solid #3a4570;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.members-toggle button {
+    background: #131a2e;
+    color: #94a3b8;
+    border: 0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 8px;
+    cursor: pointer;
+}
+.members-toggle button + button { border-left: 1px solid #3a4570; }
+.members-toggle button:hover { color: #e2e8f0; }
+.members-toggle button.active { background: #38bdf8; color: #0b1020; }
+body.light-theme .members-toggle { border-color: #cbd5e1; }
+body.light-theme .members-toggle button { background: #ffffff; color: #475569; }
+body.light-theme .members-toggle button.active { background: #0284c7; color: #ffffff; }
 .btn-clusters-header {
     background: #1e293b;
     border: 1px solid #38bdf8;
@@ -916,14 +938,16 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
         <button id="btn-view-tree" class="view-btn" onclick="switchView('tree')" title="Species tree and gene presence tracks">Species Tree</button>
     </div>
 
-    <div class="dataset-toggle" title="Which presence/absence calls the whole analysis is built from. Orthogroups (default): a species counts as 'has this gene' if it has ANY sequence in the same OrthoFinder cluster -- inclusive, may count paralogs as if they were the gene. Pure orthologs: only species where OrthoFinder's gene-tree step confirmed a true speciation-derived ortholog count as present -- stricter, but a large/poorly-resolved gene tree can miss real orthologs (false negatives). See README_presence_matrices.md.">
+    <div class="dataset-toggle" title="Which presence/absence calls the whole analysis (network, modules, tree) is built from.">
         <label for="dataset-select" style="font-size:11px; color:#8892b0; font-weight:600; margin-right:4px;">Data:</label>
-        <select id="dataset-select" onchange="switchDataset(this.value)">
-            <option value="eggnog" selected>EggNOG Full (12,525 species)</option>
-            <option value="eggnog_busco80" title="EggNOG with poorly assembled eukaryotic proteomes filtered: BUSCO completeness below 80% and more than 15 points below their phylum median (77 species). Their own (terminal-branch) losses are ignored and they are left out of the presence scores.">EggNOG Full, BUSCO-filtered</option>
-            <option value="orthogroup" >TCS Orthogroups (196 species)</option>
-            <option value="ortholog">TCS Pure orthologs (196 species)</option>
+        <select id="dataset-select" onchange="switchDataSource(this.value)">
+            <option value="eggnog">EggNOG (12,525 species)</option>
+            <option value="tcs">TCS (196 species)</option>
         </select>
+        <span class="members-toggle" role="group" aria-label="Homologs or orthologs">
+            <button type="button" id="members-homologs" onclick="switchMembers('homologs')" title="Homologs (orthogroup members): a species has the gene if it has any protein in the gene&#39;s orthogroup (EggNOG: the eukaryote-level eggNOG orthogroup; TCS: the OrthoFinder orthogroup). Inclusive: paralogs and domain look-alikes can count as the gene.">Homologs</button>
+            <button type="button" id="members-orthologs" onclick="switchMembers('orthologs')" title="Orthologs: only species with a pairwise ortholog of the human protein (EggNOG: eggNOG 7 speciation-event orthologs, in any of the gene&#39;s families, as listed on eggnogdb.org; TCS: OrthoFinder gene-tree orthologs). Stricter; a poorly resolved gene tree can miss real orthologs.">Orthologs</button>
+        </span>
     </div>
 
     <div class="search-box">
@@ -998,14 +1022,6 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <button class="btn" id="tree-filters-btn" onclick="toggleTreeFiltersPanel(event)" title="Homolog (HMM) and genome-quality (BUSCO) filters for the species tree and the alignment viewer" style="padding:3px 10px; font-size:11px; font-weight:600;">Filters &#9662;</button>
                 <span id="tree-filter-summary" style="font-size:11px; color:#64748b;"></span>
                 <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:360px; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:12px 14px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">Homologs</div>
-                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;" title="Orthogroup: every member of the gene's eggNOG 7 orthogroup (inclusive; can pull in paralogs and domain lookalikes). Pairwise orthologs: only proteins eggNOG calls orthologs of the human protein by a speciation event in its gene trees (the 'Pairwise orthologs' list on eggnogdb.org).">
-                        Count
-                        <select id="tree-hmm-members" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:2px 4px; font-size:11px;">
-                            <option value="og" selected>Orthogroup members</option>
-                            <option value="ortho">eggNOG pairwise orthologs</option>
-                        </select>
-                    </div>
                     <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">HMM filter</div>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" title="A species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). None = every eggNOG member counts.">
                         Profile
@@ -1035,10 +1051,14 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                         <input type="checkbox" id="tree-busco-mark" checked onchange="setTreeBuscoMark(this.checked)" style="cursor:pointer;">
                         Fade genomes with BUSCO &lt; 80% (losses there may be assembly gaps)
                     </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Switch to the BUSCO-filtered build of this dataset: eukaryotes with BUSCO below 80% and more than 15 points below their phylum median (77 species) lose their own terminal-branch losses and are left out of the presence scores, so network partners, co-loss scores and Leiden modules change too. Reloads the page.">
+                        <input type="checkbox" id="tree-busco-dataset" onchange="setDatasetBusco(this.checked)" style="cursor:pointer;">
+                        Also filter network &amp; modules (BUSCO-filtered build, reloads)
+                    </label>
                     <div id="tree-busco-count" style="color:#94a3b8; margin-top:4px;"></div>
                     <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                        <span style="color:#64748b;">Network partners and Leiden modules come from the Data menu.</span>
+                        <span style="color:#64748b;">Data menu, Homologs | Orthologs and the BUSCO build set the network and modules.</span>
                         <button class="btn" onclick="resetTreeFilters()" style="padding:2px 8px; font-size:11px; white-space:nowrap;">Reset to defaults</button>
                     </div>
                 </div>
@@ -1430,13 +1450,16 @@ window.zoomTree = zoomTree;
 // same BUSCO filter is applied to them in the browser (see applyBuscoMask).
 const DATASET = (() => {
     const d = new URLSearchParams(location.search).get('dataset');
-    return d && /^eggnog_busco\d+$/.test(d) ? d : 'eggnog';
+    return d && /^eggnog(_ortho)?(_busco\d+)?$/.test(d) ? d : 'eggnog';
 })();
 window.CURRENT_DATASET = DATASET;
+// Tree presence/events differ between homologs and orthologs; the layout (species tree) is shared.
+const TREE_SET = DATASET.startsWith('eggnog_ortho') ? 'eggnog_ortho' : 'eggnog';
+const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261211-1500';
+const DATA_VERSION = '20261211-2330';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -1777,7 +1800,7 @@ const POPCOUNT8 = new Uint8Array(256).map((_, i) => { let c = 0; for (let v = i;
 
 async function loadPresenceBits() {
     try {
-        const resp = await fetch('tree_presence_eggnog.bin?v=' + DATA_VERSION);
+        const resp = await fetch(`tree_presence_${TREE_SET}.bin?v=` + DATA_VERSION);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const buf = await resp.arrayBuffer();
         const dv = new DataView(buf);
@@ -3947,7 +3970,7 @@ function loadTreeAssets() {
         TREE_ASSETS_PROMISE = (async () => {
             const [layoutResp, presenceResp] = await Promise.all([
                 fetch('tree_layout_eggnog.json?v=' + DATA_VERSION),
-                fetch('tree_presence_eggnog.bin?v=' + DATA_VERSION)
+                fetch(`tree_presence_${TREE_SET}.bin?v=` + DATA_VERSION)
             ]);
             if (!layoutResp.ok || !presenceResp.ok) throw new Error('Failed to load tree assets');
             const layout = await layoutResp.json();
@@ -3955,7 +3978,7 @@ function loadTreeAssets() {
             // Header: "DLTP", uint32 n_genes, uint16 n_leaves (10 bytes)
             TREE_PRESENCE_BUFFER = new Uint8Array(pBuf, 10);
             try {
-                const eResp = await fetch('tree_events_eggnog.bin?v=' + DATA_VERSION);
+                const eResp = await fetch(`tree_events_${TREE_SET}.bin?v=` + DATA_VERSION);
                 if (!eResp.ok) throw new Error('HTTP ' + eResp.status);
                 const eBuf = await eResp.arrayBuffer();
                 const nG = new DataView(eBuf).getUint32(4, true);
@@ -4162,13 +4185,15 @@ function hmmKey(gene) {
 }
 
 function hmmTreePresence(gene) {
-    if (!HMM.on || !TREE_LAYOUT) return null;
+    if (!HMM.on || !TREE_LAYOUT || (HMM.profile === 'none' && HMM.members === 'og')) return null;
     const d = HMM.scores.get(gene);
     if (!d) { hmmEnsure(gene); return null; }
     let c = HMM.cache.get(hmmKey(gene));
     if (!c) {
         const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
         for (const row of d.p) if (row[0] >= 0 && hmmRowPasses(d, row)) pres[row[0]] = 1;
+        // Orthologs dataset: the HMM filter narrows the dataset's ortholog calls
+        if (IS_ORTHO_DS) { const base = treeDatasetPresence(gene); for (let i = 0; i < pres.length; i++) pres[i] &= base[i]; }
         HMM.cache.set(hmmKey(gene), c = { pres });
     }
     return c.pres.slice(); // callers may modify their copy
@@ -4178,7 +4203,7 @@ function hmmTreePresence(gene) {
 // losses at the largest clades below the gain without it (BUSCO-hidden species' own losses dropped).
 function hmmTreeEvents(gene) {
     if (!HMM.on || !TREE_LAYOUT || !TREE_IDX || !HMM.scores.has(gene)) return null;
-    hmmTreePresence(gene);
+    if (!hmmTreePresence(gene)) return null;
     const c = HMM.cache.get(hmmKey(gene));
     if (!c.events) {
         const pres = c.pres, nL = pres.length, ps = new Uint32Array(nL + 1);
@@ -4240,8 +4265,9 @@ function hmmUpdateStatus() {
             const d = HMM.scores.get(g);
             if (!d) { if (HMM.missing.has(g)) none.push(g); continue; }
             const all = new Set(), kept = new Set();
+            const base = IS_ORTHO_DS && TREE_PRESENCE_BUFFER ? treeDatasetPresence(g) : null;
             for (const row of d.p) {
-                if (row[0] < 0) continue;
+                if (row[0] < 0 || (base && !base[row[0]])) continue;
                 all.add(row[0]);
                 if (hmmRowPasses(d, row)) kept.add(row[0]);
             }
@@ -4268,7 +4294,6 @@ async function hmmRefresh() {
 }
 
 function setHmmFilter() {
-    HMM.members = document.getElementById('tree-hmm-members').value;
     HMM.profile = document.getElementById('tree-hmm-profile').value;
     const box = document.getElementById('tree-hmm-evalue');
     const v = Number(box.value);
@@ -4310,7 +4335,6 @@ document.addEventListener('click', () => {
 });
 
 function resetTreeFilters() {
-    document.getElementById('tree-hmm-members').value = 'og';
     document.getElementById('tree-hmm-profile').value = 'none';
     document.getElementById('tree-hmm-evalue').value = '1e-3';
     document.getElementById('tree-busco-mark').checked = true;
@@ -4351,6 +4375,12 @@ function getTreeGenePresence(geneName) {
     if (!TREE_LAYOUT) return new Uint8Array(0);
     const hp = hmmTreePresence(geneName);
     if (hp) return hp;
+    return treeDatasetPresence(geneName);
+}
+
+// The dataset's own presence calls (tree_presence_<TREE_SET>.bin)
+function treeDatasetPresence(geneName) {
+    if (!TREE_LAYOUT) return new Uint8Array(0);
     const nLeaves = TREE_LAYOUT.n_leaves || 0;
     if (TREE_GENE_IDX[geneName] === undefined || !TREE_PRESENCE_BUFFER) {
         return new Uint8Array(nLeaves);
@@ -7857,12 +7887,44 @@ document.getElementById('gene-filter').addEventListener('change', function() {
 // tree presence, current view) is threaded through many call sites, and a
 // reload against a different ?dataset= is far lower-risk than auditing
 // every one of them to reset cleanly.
-function switchDataset(value) {
+// Dataset = source (EggNOG / TCS) x members (homologs = orthogroup, orthologs = pairwise)
+// [x BUSCO-filtered, EggNOG only]:
+//   eggnog, eggnog_busco80, eggnog_ortho, eggnog_ortho_busco80, orthogroup, ortholog (TCS)
+function datasetParts(ds) {
+    if (ds === 'orthogroup' || ds === 'ortholog') return { src: 'tcs', members: ds === 'ortholog' ? 'orthologs' : 'homologs', busco: false };
+    return { src: 'eggnog', members: /^eggnog_ortho/.test(ds) ? 'orthologs' : 'homologs', busco: /_busco\d+$/.test(ds) };
+}
+function datasetName(p) {
+    if (p.src === 'tcs') return p.members === 'orthologs' ? 'ortholog' : 'orthogroup';
+    return 'eggnog' + (p.members === 'orthologs' ? '_ortho' : '') + (p.busco ? '_busco80' : '');
+}
+function syncDatasetControls() {
+    const p = datasetParts(DATASET);
+    const sel = document.getElementById('dataset-select');
+    if (sel) sel.value = p.src;
+    for (const m of ['homologs', 'orthologs']) {
+        const b = document.getElementById('members-' + m);
+        if (b) b.classList.toggle('active', p.members === m);
+    }
+    const bd = document.getElementById('tree-busco-dataset');
+    if (bd) bd.checked = p.busco;
+}
+async function switchDataset(value) {
+    if (value === DATASET) { syncDatasetControls(); return; }
     if (value === 'eggnog' || value.startsWith('eggnog_')) {
+        // EggNOG variants are built by separate cluster jobs: don't navigate to one that isn't there yet
+        let ok = false;
+        try { ok = (await fetch(`data_${value}.json`, { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { ok = false; }
+        if (!ok) {
+            alert('The EggNOG ' + (/_ortho/.test(value) ? 'orthologs ' : '') + (/_busco/.test(value) ? 'BUSCO-filtered ' : '') +
+                  'dataset is still being built. Staying on the current one.');
+            syncDatasetControls();
+            return;
+        }
         location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
-    // For orthogroup/ortholog, go to index.html with param
+    // TCS (orthogroup/ortholog) lives in index.html
     let basePath = location.pathname;
     if (basePath.endsWith('eggnog.html')) {
         basePath = basePath.replace('eggnog.html', 'index.html');
@@ -7872,11 +7934,29 @@ function switchDataset(value) {
     url.searchParams.set('dataset', value);
     location.href = url.toString();
 }
+function switchDataSource(src) {
+    const p = datasetParts(DATASET);
+    p.src = src;
+    if (src === 'tcs') p.busco = false;
+    switchDataset(datasetName(p));
+}
+function switchMembers(m) {
+    const p = datasetParts(DATASET);
+    p.members = m;
+    switchDataset(datasetName(p));
+}
+function setDatasetBusco(on) {
+    const p = datasetParts(DATASET);
+    p.busco = !!on;
+    switchDataset(datasetName(p));
+}
+window.switchDataSource = switchDataSource;
+window.switchMembers = switchMembers;
+window.setDatasetBusco = setDatasetBusco;
 
 // Init
 function initApp() {
-    const sel = document.getElementById('dataset-select');
-    if (sel) sel.value = DATASET;
+    syncDatasetControls();
     const bMin = document.getElementById('tree-busco-min');
     if (bMin) bMin.value = TREE_BUSCO_MIN;
     const bRel = document.getElementById('tree-busco-rel');

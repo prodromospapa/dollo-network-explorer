@@ -26,6 +26,10 @@ in the browser from these names, so they can follow the current view.
 
 Usage (from repo root):
   python3 pipeline/helpers/export_eggnog_circular_layout.py [--layout-only]
+  python3 pipeline/helpers/export_eggnog_circular_layout.py --base eggnog_ortho
+      Pairwise-ortholog dataset: reads cache_eggnog_ortho/{table.tsv,history_bits.npz}
+      and writes tree_presence_eggnog_ortho.bin / tree_events_eggnog_ortho.bin.
+      The layout (same species tree) is shared and not rewritten.
 """
 
 import json
@@ -39,11 +43,12 @@ import pandas as pd
 from ete3 import NCBITaxa, Tree
 
 ROOT = Path(__file__).resolve().parents[2]
-CACHE_DIR = ROOT / "cache_eggnog_full"
+BASE = sys.argv[sys.argv.index("--base") + 1] if "--base" in sys.argv else "eggnog"
+CACHE_DIR = ROOT / ("cache_eggnog_full" if BASE == "eggnog" else f"cache_{BASE}")
 LAYOUT_OUT = ROOT / "tree_layout_eggnog.json"
-PRESENCE_OUT = ROOT / "tree_presence_eggnog.bin"
+PRESENCE_OUT = ROOT / f"tree_presence_{BASE}.bin"
 DATA_JSON = ROOT / "data_eggnog.json"
-EVENTS_OUT = ROOT / "tree_events_eggnog.bin"
+EVENTS_OUT = ROOT / f"tree_events_{BASE}.bin"
 HISTORY_BITS = CACHE_DIR / "history_bits.npz"
 
 START_DEG = 90.0
@@ -167,8 +172,15 @@ def main():
         "r_root": R_ROOT,
         "r_tree": R_TREE,
     }
-    LAYOUT_OUT.write_text(json.dumps(layout, separators=(",", ":")))
-    print(f"Wrote {LAYOUT_OUT} ({LAYOUT_OUT.stat().st_size / 1e6:.1f} MB, {len(nodes)} nodes)")
+    if BASE == "eggnog":
+        LAYOUT_OUT.write_text(json.dumps(layout, separators=(",", ":")))
+        print(f"Wrote {LAYOUT_OUT} ({LAYOUT_OUT.stat().st_size / 1e6:.1f} MB, {len(nodes)} nodes)")
+    else:
+        # Same species tree: the shared layout must match node for node.
+        old = json.loads(LAYOUT_OUT.read_text())
+        if [(d["id"], d["ci"], d["sp"]) for d in old["nodes"]] != [(d["id"], d["ci"], d["sp"]) for d in nodes]:
+            raise SystemExit(f"{CACHE_DIR}/tree.newick does not match {LAYOUT_OUT.name}")
+        print(f"Layout matches {LAYOUT_OUT.name} ({len(nodes)} nodes); not rewritten")
 
     if "--layout-only" in sys.argv:
         return
