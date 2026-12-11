@@ -1067,6 +1067,10 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
             </label>
+            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Outer ring per gene: each species' protein drawn to scale (line = length) with its Pfam domains as coloured boxes. Domains are those of the human protein (hmmsearch, domain E &le; 1e-3; overlapping hits keep the best). One protein per species: the best Pfam hit (or the best passing the HMM filter). Collapsed wedges show their most common architecture. Only genes with domain data (SCAPER, TTC5, CNOT11 so far).">
+                <input type="checkbox" id="tree-domains-toggle" onchange="toggleTreeDomains(this.checked)" style="cursor:pointer;">
+                Domains
+            </label>
             <span id="tree-focus-bar" style="display:none; align-items:center; gap:6px; font-size:11px; color:#38bdf8; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.3); padding:2px 4px 2px 8px; border-radius:10px;">
                 <span id="tree-focus-label"></span>
                 <button class="btn" style="padding:1px 7px; font-size:11px;" onclick="treeFocusBack()" title="Go back to the previous zoom level">Back</button>
@@ -1459,7 +1463,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261211-2330';
+const DATA_VERSION = '20261211-2300';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4119,6 +4123,60 @@ function getTreeGeneEvents(geneName) {
 }
 window.getTreeGeneEvents = getTreeGeneEvents;
 
+// ---- Domain-architecture ring (hmm_scores_eggnog/<GENE>.json rows carry length + Pfam hits) ----
+let TREE_SHOW_DOMAINS = false;
+const DOMAIN_E = 1e-3;
+const DOMAIN_PALETTE = ['#f472b6', '#fb923c', '#38bdf8', '#a3e635', '#c084fc', '#facc15', '#2dd4bf', '#f87171', '#e879f9', '#94a3b8'];
+function toggleTreeDomains(on) {
+    TREE_SHOW_DOMAINS = !!on;
+    if (on) TREE_SELECTED_GENES.forEach(g => hmmEnsure(g));
+    renderCircularTree();
+}
+window.toggleTreeDomains = toggleTreeDomains;
+
+// Per leaf: the chosen protein's length and non-overlapping domain hits (by Pfam clan)
+function treeDomainData(gene) {
+    const d = HMM.scores.get(gene);
+    if (!d || !d.p.length || !d.pfam || d.p.every(r => r.length < 7)) return null;
+    const key = hmmKey(gene);
+    if (d._domKey === key) return d._dom;
+    const nL = TREE_LAYOUT.n_leaves;
+    const best = new Int32Array(nL).fill(-1), bestE = new Float64Array(nL).fill(Infinity);
+    const filt = HMM.profile !== 'none';
+    d.p.forEach((row, i) => {
+        const li = row[0];
+        if (li < 0 || row.length < 7 || (filt && !hmmRowPasses(d, row))) return;
+        const e = row[3] === null ? 1e9 : row[3];
+        if (e < bestE[li] || (e === bestE[li] && best[li] >= 0 && row[5] > d.p[best[li]][5])) { bestE[li] = e; best[li] = i; }
+    });
+    const clan = d.pfam_clan || d.pfam;
+    const names = [];
+    for (const c of clan) if (!names.includes(c)) names.push(c);
+    const arch = new Array(nL).fill(null), lens = [];
+    for (let li = 0; li < nL; li++) {
+        const i = best[li];
+        if (i < 0) continue;
+        const row = d.p[i];
+        const hits = (row[6] || []).filter(h => h[3] !== null && h[3] <= DOMAIN_E).sort((a, b) => a[3] - b[3]);
+        const kept = [];
+        for (const h of hits) {
+            if (kept.some(k => Math.min(k[2], h[2]) - Math.max(k[1], h[1]) > 0.5 * Math.min(k[2] - k[1], h[2] - h[1]))) continue;
+            kept.push(h);
+        }
+        kept.sort((a, b) => a[1] - b[1]);
+        const doms = kept.map(h => [clan[h[0]], h[1], h[2], d.pfam[h[0]]]);
+        arch[li] = { len: row[5], doms, pid: row[1], sig: doms.map(x => x[0]).join('|') };
+        lens.push(row[5]);
+    }
+    lens.sort((a, b) => a - b);
+    const maxLen = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.98))] : 1;
+    const desc = {};
+    (d.pfam_clan || d.pfam).forEach((c, k) => { if (!desc[c]) desc[c] = c === d.pfam[k] && d.pfam_desc ? d.pfam_desc[k] : ''; });
+    d._dom = { arch, maxLen, names, desc };
+    d._domKey = key;
+    return d._dom;
+}
+
 function toggleTreeLosses(on) {
     TREE_SHOW_LOSSES = on;
     renderCircularTree();
@@ -4917,7 +4975,13 @@ function renderCircularTree(scaleOptions = {}) {
     const R_TRACKS_START = R_TREE + 12;
     const TRACK_WIDTH = 10;
     const R_TRACKS_END = R_TRACKS_START + TREE_SELECTED_GENES.length * (TRACK_WIDTH + 2);
-    const R_CLADE_ARC = R_TRACKS_END + 14;
+    // Domain rings (optional) sit between the presence tracks and the clade arc
+    const DOM_W = 46;
+    const domGenes = TREE_SHOW_DOMAINS
+        ? TREE_SELECTED_GENES.map((g, gI) => ({ g, gI, dd: treeDomainData(g) })).filter(x => x.dd)
+        : [];
+    const R_DOM_START = R_TRACKS_END + 8;
+    const R_CLADE_ARC = (domGenes.length ? R_DOM_START + domGenes.length * (DOM_W + 8) : R_TRACKS_END) + 14;
 
     function pt(r, angDeg) {
         const rad = (angDeg * Math.PI) / 180.0;
@@ -5093,6 +5157,48 @@ function renderCircularTree(scaleOptions = {}) {
         });
     });
 
+    // 3b. Domain rings: per unit the protein to scale with its domains (collapsed units: the most
+    // common architecture among their species, shown with a median-length member)
+    const domRings = [];
+    const colOf = {};  // one colour per domain clan across all rings
+    domGenes.forEach(({ dd }) => dd.names.forEach(n => { if (!colOf[n]) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length % DOMAIN_PALETTE.length]; }));
+    domGenes.forEach(({ g, gI, dd }, k) => {
+        const r0 = R_DOM_START + k * (DOM_W + 8);
+        const used = new Set();
+        const pres = presenceVectors[gI];
+        const backbone = isDark ? '#64748b' : '#94a3b8';
+        const rOf = pos => r0 + DOM_W * Math.min(pos, dd.maxLen) / dd.maxLen;
+        svgParts.push(`<path d="${arcPath(r0 - 2, TREE_LAYOUT.start_deg, TREE_LAYOUT.start_deg - 359.99)}" fill="none" stroke="${backbone}" stroke-opacity="0.25" stroke-width="0.4" />`);
+        view.units.forEach(u => {
+            const cands = [];
+            for (let li = u.l0; li <= u.l1; li++) {
+                if (view.keep && !view.keep[li]) continue;
+                if (pres[li] && dd.arch[li]) cands.push(dd.arch[li]);
+            }
+            if (!cands.length) return;
+            let a = cands[0];
+            if (cands.length > 1) {
+                const cnt = {};
+                cands.forEach(c => { cnt[c.sig] = (cnt[c.sig] || 0) + 1; });
+                const top = Object.keys(cnt).reduce((x, y) => (cnt[y] > cnt[x] ? y : x));
+                const same = cands.filter(c => c.sig === top).sort((x, y) => x.len - y.len);
+                a = same[Math.floor(same.length / 2)];
+            }
+            const aMid = (u.a0 + u.a1) / 2;
+            const hs = Math.min((u.a0 - u.a1) * 0.42, 0.9);
+            const [xA, yA] = pt(r0, aMid), [xB, yB] = pt(rOf(a.len), aMid);
+            const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
+                (cands.length > 1 ? ` (most common of ${cands.length} species)` : '');
+            let s = `<g><title>${tip}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
+            a.doms.forEach(([c, lo, hi]) => {
+                used.add(c);
+                s += `<path d="${sectorPath(rOf(lo), Math.max(rOf(hi), rOf(lo) + 0.8), aMid + hs, aMid - hs)}" fill="${colOf[c]}" stroke="none" />`;
+            });
+            svgParts.push(s + '</g>');
+        });
+        domRings.push({ g, legend: dd.names.filter(n => used.has(n)).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n]]) });
+    });
+
     // 4. Clade Outer Arcs and Labels (click to zoom into the clade)
     const arcStroke = (5.5 * Math.min(1.4, Math.sqrt(textScale))).toFixed(1);
     const baseFont = cladeBlocks.length > 40 ? 7.5 : 8.5;
@@ -5215,6 +5321,17 @@ function renderCircularTree(scaleOptions = {}) {
             y += lineGap;
             svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Faded dot / tile = genome with BUSCO &lt; 80%: the loss may be an assembly gap</text>`);
         }
+        y += Math.round(20 * textScale);
+    }
+    if (domRings.length) {
+        svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">Domains (outer ring${domRings.length > 1 ? 's, inner to outer' : ''})</text>`);
+        domRings.forEach(dr => {
+            dr.legend.forEach(([name, col]) => {
+                y += lineGap;
+                svgParts.push(`<rect x="0" y="${y - rectH + 1}" width="${rectW}" height="${rectH}" rx="2" fill="${col}" />`);
+                svgParts.push(`<text x="${rectW + 6}" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">${dr.g}: ${name.length > 48 ? name.slice(0, 47) + '…' : name}</text>`);
+            });
+        });
         y += Math.round(20 * textScale);
     }
     if (view.collapsed.size > 0) {

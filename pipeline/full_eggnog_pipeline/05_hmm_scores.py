@@ -14,7 +14,9 @@ Profiles (--profile):
            domain E-value are stored, so step 06 can require any or all domains.
 
 Output: one TSV per gene in --out-dir (resumable: genes with a file are skipped)
-  prot_id  taxid  evalue  bitscore  [e_any  e_all  n_dom  n_req]   (pfam only)
+  prot_id  taxid  evalue  bitscore  [e_any  e_all  n_dom  n_req  length  domains]   (pfam only)
+  domains = "model_index:env_from-env_to:i_evalue;..." (domain hits with i-E <= 1, by
+  position; model_index into the header's domains= list), for the domain-architecture ring.
   evalue/bitscore = full-sequence values (pfam: of the best domain model).
   A protein hmmsearch did not report gets evalue "inf" (it is still an eggNOG
   member, so "filter off" keeps it). Genes without a profile get a header line
@@ -82,9 +84,33 @@ def fetch_models(hmm_db, names, out):
     return got
 
 
-def hmmsearch_tbl(models, fasta, tbl, z=None):
+DOM_MAX_E = 1.0  # domain hits kept for the architecture view (independent E); the page thresholds further
+
+
+def read_domtbl(domtbl, models):
+    """Domain hits per protein: {prot_id: [(model_index, env_from, env_to, i_evalue), ...]} by position."""
+    midx = {m: i for i, m in enumerate(models)}
+    doms = {}
+    with open(domtbl) as f:
+        for line in f:
+            if line.startswith("#"):
+                continue
+            p = line.split()
+            # domtblout: target acc tlen query acc qlen E score bias # of c-E i-E dscore dbias
+            #            hmm_from hmm_to ali_from ali_to env_from env_to acc ...
+            ie = float(p[12])
+            if ie <= DOM_MAX_E and p[3] in midx:
+                doms.setdefault(p[0], []).append((midx[p[3]], int(p[19]), int(p[20]), ie))
+    for v in doms.values():
+        v.sort(key=lambda d: d[1])
+    return doms
+
+
+def hmmsearch_tbl(models, fasta, tbl, z=None, domtbl=None):
     """Full-sequence hits: {(prot_id, model): (evalue, bitscore)}."""
     cmd = [hmm("hmmsearch"), "--cpu", "1", "--noali", "-E", "1000", "--tblout", tbl]
+    if domtbl:
+        cmd += ["--domtblout", domtbl]
     if z:
         cmd += ["-Z", str(z)]
     subprocess.run(cmd + [models, fasta], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
@@ -142,15 +168,19 @@ def score_gene(gene, args, gene_to_pthr):
                 if names:
                     models = fetch_models(PFAM_HMM, names, os.path.join(tmp, "models.hmm"))
             header = f"#profile=pfam domains={','.join(models) or 'none'}"
-        cols = ["prot_id", "taxid", "evalue", "bitscore"] + (["e_any", "e_all", "n_dom", "n_req"] if args.profile == "pfam" else [])
+        pf_cols = ["e_any", "e_all", "n_dom", "n_req", "length", "domains"]
+        cols = ["prot_id", "taxid", "evalue", "bitscore"] + (pf_cols if args.profile == "pfam" else [])
         lines = []
         if not models:
             header += "\n#no_profile"
-            for pid, _ in recs:
-                lines.append([pid, pid.split(".")[0], "nan", "nan"] + (["nan", "nan", "0", "0"] if args.profile == "pfam" else []))
+            for pid, seq in recs:
+                lines.append([pid, pid.split(".")[0], "nan", "nan"] +
+                             (["nan", "nan", "0", "0", str(len(seq)), ""] if args.profile == "pfam" else []))
         else:
-            hits = hmmsearch_tbl(os.path.join(tmp, "models.hmm"), fa, os.path.join(tmp, "hits.tbl"), args.z)
-            for pid, _ in recs:
+            domtbl = os.path.join(tmp, "hits.domtbl") if args.profile == "pfam" else None
+            hits = hmmsearch_tbl(os.path.join(tmp, "models.hmm"), fa, os.path.join(tmp, "hits.tbl"), args.z, domtbl)
+            doms = read_domtbl(domtbl, models) if domtbl else {}
+            for pid, seq in recs:
                 per = [hits.get((pid, m)) for m in models]
                 found = [h for h in per if h]
                 best = min(found) if found else None
@@ -158,7 +188,10 @@ def score_gene(gene, args, gene_to_pthr):
                        f"{best[0]:.3g}" if best else "inf", f"{best[1]:.1f}" if best else "nan"]
                 if args.profile == "pfam":
                     e_all = max(h[0] for h in found) if len(found) == len(models) else float("inf")
-                    row += [f"{best[0]:.3g}" if best else "inf", f"{e_all:.3g}", str(len(found)), str(len(models))]
+                    row += [f"{best[0]:.3g}" if best else "inf", f"{e_all:.3g}", str(len(found)), str(len(models)),
+                            str(len(seq)),
+                            # model_index:env_from-env_to:i_evalue;... (models in header order)
+                            ";".join(f"{m}:{a}-{b}:{e:.2g}" for m, a, b, e in doms.get(pid, []))]
                 lines.append(row)
         part = out.with_suffix(".tsv.part")
         with open(part, "w") as f:
