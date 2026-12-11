@@ -7964,6 +7964,7 @@ function saveCarry() {
     try {
         sessionStorage.setItem(CARRY_KEY, JSON.stringify({
             from: DATASET, view: currentMode, gene: selectedGene, tree: TREE_SELECTED_GENES.slice(),
+            sidebar: CURRENT_SIDEBAR_TAB,
         }));
     } catch (e) { /* storage blocked: switch without carrying */ }
 }
@@ -7993,42 +7994,75 @@ function showCarryNotice(msg, info = false) {
     clearTimeout(el._timer);
     el._timer = setTimeout(() => { el.style.display = 'none'; }, 15000);
 }
+function showCarryLoading(msg) {
+    let el = document.getElementById('carry-loading');
+    if (!msg) { if (el) el.style.display = 'none'; return; }
+    if (!el) {
+        if (!document.getElementById('carry-spin-style')) {
+            const st = document.createElement('style');
+            st.id = 'carry-spin-style';
+            st.textContent = '@keyframes carrySpin { to { transform: rotate(360deg); } }';
+            document.head.appendChild(st);
+        }
+        el = document.createElement('div');
+        el.id = 'carry-loading';
+        el.style.cssText = 'position:fixed; top:50%; left:38%; transform:translate(-50%,-50%); z-index:1900; display:flex; ' +
+            'align-items:center; gap:10px; background:rgba(13,18,32,0.92); color:#cbd5e1; border:1px solid #3a4570; ' +
+            'border-radius:8px; padding:12px 18px; font-size:13px; font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,0.45); pointer-events:none;';
+        el.innerHTML = '<span style="width:18px; height:18px; border:3px solid #38bdf8; border-right-color:transparent; ' +
+            'border-radius:50%; display:inline-block; animation:carrySpin 0.8s linear infinite;"></span><span></span>';
+        document.body.appendChild(el);
+    }
+    el.lastChild.textContent = msg;
+    el.style.display = 'flex';
+}
 async function restoreCarry() {
     let c = null;
     try { c = JSON.parse(sessionStorage.getItem(CARRY_KEY) || 'null'); sessionStorage.removeItem(CARRY_KEY); } catch (e) { c = null; }
     if (!c || c.from === DATASET) return;
     const known = g => GENE_IDX[g] !== undefined;
     const missing = [];
-    const carried = [...new Set([c.gene, ...(c.tree || [])].filter(Boolean))];
-    if (carried.length) showCarryNotice('Bringing over ' + carried.join(', ') + '\u2026', true);
     const miss = g => { if (g && !missing.includes(g)) missing.push(g); };
     const treeGenes = (c.tree || []).filter(g => known(g) || (miss(g), false));
-    if (treeGenes.length || c.view === 'tree') {
-        try { await loadTreeAssets(); } catch (e) { /* tree failed to load: its own message shows */ }
-        for (const g of treeGenes) {
-            if (TREE_LAYOUT && TREE_GENE_IDX[g] === undefined) { miss(g); continue; }
-            if (!TREE_SELECTED_GENES.includes(g)) TREE_SELECTED_GENES.push(g);
+    const toTree = c.view === 'tree';
+    const toNet = !toTree && c.gene && known(c.gene);
+    // Same tab straight away; the data fills in behind a spinner
+    if (toTree) switchView('tree');
+    else if (toNet) {
+        switchView('network');
+        document.getElementById('search').value = c.gene;
+    }
+    const carried = [...new Set([c.gene, ...treeGenes].filter(g => g && known(g)))];
+    if (toTree || toNet) showCarryLoading(carried.length ? 'Loading ' + carried.join(', ') + '…' : 'Loading…');
+    try {
+        if (treeGenes.length || toTree) {
+            try { await loadTreeAssets(); } catch (e) { /* tree failed to load: its own message shows */ }
+            for (const g of treeGenes) {
+                if (TREE_LAYOUT && TREE_GENE_IDX[g] === undefined) { miss(g); continue; }
+                if (!TREE_SELECTED_GENES.includes(g)) TREE_SELECTED_GENES.push(g);
+            }
+            renderTreeChips();
+            if (TREE_LAYOUT) renderCircularTree();
+            if (typeof hmmRefresh === 'function' && TREE_SELECTED_GENES.length) hmmRefresh();
         }
-        renderTreeChips();
-        if (TREE_LAYOUT) renderCircularTree();
-        if (typeof hmmRefresh === 'function' && TREE_SELECTED_GENES.length) hmmRefresh();
+        if (toTree) {
+            if (c.gene && known(c.gene)) {
+                selectedGene = c.gene;
+                document.getElementById('search').value = c.gene;
+            } else miss(c.gene);
+            if (c.sidebar && c.sidebar !== CURRENT_SIDEBAR_TAB) setSidebarTab(c.sidebar);
+            else if (CURRENT_SIDEBAR_TAB === 'matrix') renderTreeSidebar();
+            else if (selectedGene) renderSidebar(selectedGene);
+        } else if (c.gene) {
+            if (toNet) {
+                // the ego network needs the partner lists, which load in the background
+                for (let i = 0; i < 200 && !Object.keys(GM).length; i++) await new Promise(r => setTimeout(r, 100));
+                selectGene(c.gene);
+            } else miss(c.gene);
+        }
+    } finally {
+        showCarryLoading(null);
     }
-    if (c.view === 'tree') {
-        switchView('tree');
-        if (c.gene && known(c.gene)) {
-            selectedGene = c.gene;
-            document.getElementById('search').value = c.gene;
-            renderTreeSidebar();
-        } else miss(c.gene);
-    } else if (c.gene) {
-        if (known(c.gene)) {
-            // the ego network needs the partner lists, which load in the background
-            for (let i = 0; i < 100 && !Object.keys(GM).length; i++) await new Promise(r => setTimeout(r, 150));
-            selectGene(c.gene);
-        } else miss(c.gene);
-    }
-    const note = document.getElementById('carry-notice');
-    if (note && note._info) note.style.display = 'none';
     if (missing.length) {
         const name = { eggnog: 'EggNOG homologs', eggnog_busco80: 'EggNOG homologs (BUSCO-filtered)', eggnog_ortho: 'EggNOG orthologs',
                        eggnog_ortho_busco80: 'EggNOG orthologs (BUSCO-filtered)', orthogroup: 'TCS homologs', ortholog: 'TCS orthologs' }[DATASET] || DATASET;
