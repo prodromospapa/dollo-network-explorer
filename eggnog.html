@@ -994,29 +994,54 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-union-toggle" onchange="setTreeUnionOnly(this.checked)" style="cursor:pointer;">
                 Only species with a selected gene
             </label>
-            <label id="tree-busco-wrap" style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix). Species without a BUSCO score (all prokaryotes) are always kept. Network partners and Leiden modules come from the Data menu: pick 'BUSCO ≥ 80%' to have them filtered too.">
-                BUSCO &ge;
-                <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value)" style="width:46px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 4px; border-radius:4px; font-size:11px;">%
-            </label>
-            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
-                <input type="checkbox" id="tree-busco-rel" checked onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
-                vs. phylum
-                <span id="tree-busco-count" style="color:#64748b;"></span>
-            </label>
-            <span id="tree-hmm-wrap" style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500;" title="HMM filter for the genes on the tree and in the alignment viewer. On: a species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). 'None' = every eggNOG member counts. Off: the presence calls of the dataset picked in the Data menu. The Dollo gain/losses of these genes are recomputed in the page; network partners and Leiden modules still come from the Data menu. Genes without precomputed scores keep the dataset calls.">
-                <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
-                    <input type="checkbox" id="tree-hmm-on" onchange="setHmmFilter()" style="cursor:pointer;">
-                    HMM filter
-                </label>
-                <select id="tree-hmm-profile" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:1px 4px; font-size:11px;">
-                    <option value="panther" selected>PANTHER family</option>
-                    <option value="pfam_all">Pfam, all domains</option>
-                    <option value="pfam_any">Pfam, any domain</option>
-                    <option value="none">None (all eggNOG members)</option>
-                </select>
-                E &le;
-                <input type="text" id="tree-hmm-evalue" value="1e-3" onchange="setHmmFilter()" spellcheck="false" style="width:52px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 4px; border-radius:4px; font-size:11px;">
-                <span id="tree-hmm-status" style="color:#64748b;"></span>
+            <span id="tree-filters-wrap" style="position:relative; display:inline-flex; align-items:center; gap:6px;">
+                <button class="btn" id="tree-filters-btn" onclick="toggleTreeFiltersPanel(event)" title="Homolog (HMM) and genome-quality (BUSCO) filters for the species tree and the alignment viewer" style="padding:3px 10px; font-size:11px; font-weight:600;">Filters &#9662;</button>
+                <span id="tree-filter-summary" style="font-size:11px; color:#64748b;"></span>
+                <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:360px; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:12px 14px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">Homologs</div>
+                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;" title="Orthogroup: every member of the gene's eggNOG 7 orthogroup (inclusive; can pull in paralogs and domain lookalikes). Pairwise orthologs: only proteins eggNOG calls orthologs of the human protein by a speciation event in its gene trees (the 'Pairwise orthologs' list on eggnogdb.org).">
+                        Count
+                        <select id="tree-hmm-members" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:2px 4px; font-size:11px;">
+                            <option value="og" selected>Orthogroup members</option>
+                            <option value="ortho">eggNOG pairwise orthologs</option>
+                        </select>
+                    </div>
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">HMM filter</div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" title="A species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). None = every eggNOG member counts.">
+                        Profile
+                        <select id="tree-hmm-profile" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:2px 4px; font-size:11px;">
+                            <option value="none" selected>None</option>
+                            <option value="panther">PANTHER family</option>
+                            <option value="pfam_all">Pfam, all domains</option>
+                            <option value="pfam_any">Pfam, any domain</option>
+                        </select>
+                        E &le;
+                        <style>#tree-hmm-evalue:disabled { opacity:0.35; cursor:not-allowed; }</style>
+                        <input type="text" id="tree-hmm-evalue" value="1e-3" disabled onchange="setHmmFilter()" spellcheck="false" style="width:56px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">
+                    </div>
+                    <div id="tree-hmm-status" style="color:#94a3b8; margin-top:4px;"></div>
+                    <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">Genome quality (BUSCO, eukaryotes only)</div>
+                    <label id="tree-busco-wrap" style="display:flex; align-items:center; gap:6px;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix). Species without a BUSCO score (all prokaryotes) are always kept.">
+                        Hide genomes below
+                        <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value)" style="width:50px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">%
+                        <span style="color:#64748b;">(0 = off)</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
+                        <input type="checkbox" id="tree-busco-rel" checked onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
+                        ...and &gt;15 points below its phylum median
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Draw the gene tiles and terminal-branch losses of genomes with BUSCO below 80% faded, so you can see which absences may be assembly gaps. Nothing is hidden.">
+                        <input type="checkbox" id="tree-busco-mark" checked onchange="setTreeBuscoMark(this.checked)" style="cursor:pointer;">
+                        Fade genomes with BUSCO &lt; 80% (losses there may be assembly gaps)
+                    </label>
+                    <div id="tree-busco-count" style="color:#94a3b8; margin-top:4px;"></div>
+                    <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <span style="color:#64748b;">Network partners and Leiden modules come from the Data menu.</span>
+                        <button class="btn" onclick="resetTreeFilters()" style="padding:2px 8px; font-size:11px; white-space:nowrap;">Reset to defaults</button>
+                    </div>
+                </div>
             </span>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Show or hide the Dollo events on the tree: dots = inferred losses, rings = the single gain (origin) of each gene">
                 <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
@@ -2283,7 +2308,9 @@ function renderTreeSidebar() {
     if (n === 1) {
         const g = TREE_SELECTED_GENES[0];
         const col = TREE_PALETTE[0];
-        const losses = GM[g] !== undefined ? GM[g] : (getGeneData(g)?.l || 0);
+        // With HMM scores loaded the losses are recomputed in the page (hmmTreeEvents)
+        const hmmEv = hmmTreeEvents(g);
+        const losses = hmmEv ? hmmEv.losses.length : (GM[g] !== undefined ? GM[g] : (getGeneData(g)?.l || 0));
         const pVec = getTreeGenePresence(g);
         let presCount = 0;
         for (let i = 0; i < pVec.length; i++) if (pVec[i] === 1) presCount++;
@@ -2400,7 +2427,9 @@ function renderTreeSidebar() {
 
     let geneSummaryHtml = TREE_SELECTED_GENES.map((g, idx) => {
         const col = TREE_PALETTE[idx % TREE_PALETTE.length];
-        const losses = GM[g] !== undefined ? GM[g] : (getGeneData(g)?.l || 0);
+        // With HMM scores loaded the losses are recomputed in the page (hmmTreeEvents)
+        const hmmEv = hmmTreeEvents(g);
+        const losses = hmmEv ? hmmEv.losses.length : (GM[g] !== undefined ? GM[g] : (getGeneData(g)?.l || 0));
         const pVec = getTreeGenePresence(g);
         let presCount = 0;
         for (let pi = 0; pi < pVec.length; pi++) if (pVec[pi] === 1) presCount++;
@@ -4026,8 +4055,7 @@ function applyBuscoMask() {
     if (box && Number(box.value) !== TREE_BUSCO_MIN) box.value = TREE_BUSCO_MIN;
     const rel = document.getElementById('tree-busco-rel');
     if (rel) rel.checked = TREE_BUSCO_MARGIN >= 0;
-    const cnt = document.getElementById('tree-busco-count');
-    if (cnt) cnt.textContent = n ? `(${n.toLocaleString()} hidden)` : '';
+    updateTreeFilterSummary();
 }
 
 function setTreeBuscoMin(v) {
@@ -4083,7 +4111,21 @@ function treeNodeLabel(node) {
 // and the gene's Dollo gain/losses are recomputed here from that presence. Off = the
 // dataset's own presence calls. Genes without a scores file always keep the dataset calls.
 const HMM_BASE_URL = 'hmm_scores_eggnog/';
-const HMM = { on: false, profile: 'panther', evalue: 1e-3, scores: new Map(), missing: new Set(), cache: new Map() };
+// on = use the scores (always, set in the Filters panel); profile 'none' (default) = every eggNOG member counts
+const HMM = { on: true, members: 'og', profile: 'none', evalue: 1e-3, scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
+
+// Load a tree / alignment gene's scores in the background, then redraw with them
+function hmmEnsure(gene) {
+    if (!HMM.on || HMM.scores.has(gene) || HMM.missing.has(gene) || HMM.pending.has(gene)) return;
+    const wanted = TREE_SELECTED_GENES.includes(gene) || (MSA && MSA.data && MSA.data.g === gene);
+    if (!wanted) return;
+    HMM.pending.add(gene);
+    hmmLoad(gene).then(d => {
+        HMM.pending.delete(gene);
+        if (d) { clearTimeout(HMM._redraw); HMM._redraw = setTimeout(hmmRefresh, 0); }
+        else hmmUpdateStatus();
+    });
+}
 
 async function hmmLoad(gene) {
     if (HMM.scores.has(gene)) return HMM.scores.get(gene);
@@ -4103,6 +4145,11 @@ async function hmmLoad(gene) {
 // Score row: [leaf index (-1 = not on the tree), protein id, PANTHER E, Pfam any-domain E, Pfam all-domain E]
 // (null E = not reported by hmmsearch). A gene with no model for the chosen profile is not filtered.
 function hmmRowPasses(d, row) {
+    if (HMM.members === 'ortho') {
+        if (!d.ortho) return true; // no ortholog list for this gene yet
+        if (!d._orthoSet) d._orthoSet = new Set(d.ortho);
+        if (!d._orthoSet.has(row[0])) return false;
+    }
     if (HMM.profile === 'none') return true;
     const hasModel = HMM.profile === 'panther' ? !!d.panther : !!(d.pfam && d.pfam.length);
     if (!hasModel) return true;
@@ -4111,13 +4158,13 @@ function hmmRowPasses(d, row) {
 }
 
 function hmmKey(gene) {
-    return `${gene}|${HMM.profile}|${HMM.evalue}|${TREE_BUSCO_MIN}`;
+    return `${gene}|${HMM.members}|${HMM.profile}|${HMM.evalue}|${TREE_BUSCO_MIN}|${TREE_BUSCO_MARGIN}`;
 }
 
 function hmmTreePresence(gene) {
     if (!HMM.on || !TREE_LAYOUT) return null;
     const d = HMM.scores.get(gene);
-    if (!d) return null;
+    if (!d) { hmmEnsure(gene); return null; }
     let c = HMM.cache.get(hmmKey(gene));
     if (!c) {
         const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
@@ -4167,7 +4214,7 @@ function hmmTreeEvents(gene) {
 
 // Protein ids and species passing for the alignment viewer
 function hmmMsaPass(gene) {
-    const d = HMM.on ? HMM.scores.get(gene) : null;
+    const d = HMM.on && (HMM.profile !== 'none' || HMM.members === 'ortho') ? HMM.scores.get(gene) : null;
     if (!d) return null;
     const prot = new Set(), known = new Set(), sp = new Set();
     for (const row of d.p) {
@@ -4187,23 +4234,24 @@ function hmmMsaRowPasses(pass, r) {
 
 function hmmUpdateStatus() {
     const el = document.getElementById('tree-hmm-status');
-    if (!el) return;
-    if (!HMM.on) { el.textContent = ''; return; }
-    const parts = [], none = [];
-    for (const g of TREE_SELECTED_GENES) {
-        const d = HMM.scores.get(g);
-        if (!d) { if (HMM.missing.has(g)) none.push(g); continue; }
-        const all = new Set(), kept = new Set();
-        for (const row of d.p) {
-            if (row[0] < 0) continue;
-            all.add(row[0]);
-            if (hmmRowPasses(d, row)) kept.add(row[0]);
+    if (el) {
+        const parts = [], none = [];
+        for (const g of TREE_SELECTED_GENES) {
+            const d = HMM.scores.get(g);
+            if (!d) { if (HMM.missing.has(g)) none.push(g); continue; }
+            const all = new Set(), kept = new Set();
+            for (const row of d.p) {
+                if (row[0] < 0) continue;
+                all.add(row[0]);
+                if (hmmRowPasses(d, row)) kept.add(row[0]);
+            }
+            parts.push(`${g} ${kept.size.toLocaleString()}` + (HMM.profile === 'none' && HMM.members === 'og' ? '' : `/${all.size.toLocaleString()}`));
         }
-        parts.push(`${g} ${kept.size.toLocaleString()}/${all.size.toLocaleString()}`);
+        el.textContent = (parts.length ? parts.join(' · ') + ' species' : 'Add genes to the tree to see their counts.') +
+            (none.length ? `. No scores yet for ${none.join(', ')}: shown with the dataset's own (PANTHER E < 1e-3) calls.` : '');
+        el.title = 'Species kept / species with any eggNOG member of the gene.';
     }
-    el.textContent = (parts.length ? '(' + parts.join(', ') + ' species)' : '') +
-        (none.length ? ` no scores: ${none.join(', ')}` : '');
-    el.title = 'Species kept by the filter / species with any eggNOG member. Genes listed under "no scores" keep the dataset presence calls.';
+    updateTreeFilterSummary();
 }
 
 async function hmmRefresh() {
@@ -4220,7 +4268,7 @@ async function hmmRefresh() {
 }
 
 function setHmmFilter() {
-    HMM.on = document.getElementById('tree-hmm-on').checked;
+    HMM.members = document.getElementById('tree-hmm-members').value;
     HMM.profile = document.getElementById('tree-hmm-profile').value;
     const box = document.getElementById('tree-hmm-evalue');
     const v = Number(box.value);
@@ -4230,6 +4278,74 @@ function setHmmFilter() {
     hmmRefresh();
 }
 window.setHmmFilter = setHmmFilter;
+
+// ---- Filters panel (HMM + BUSCO) ----
+const BUSCO_MARK_BELOW = 80;     // genomes below this BUSCO C% are drawn faded (nothing hidden)
+let TREE_BUSCO_MARK = true;
+
+function buscoLow(sp) {
+    if (!TREE_BUSCO_MARK) return false;
+    const b = BUSCO[String(sp)];
+    return !!b && b[0] < BUSCO_MARK_BELOW;
+}
+
+function setTreeBuscoMark(on) {
+    TREE_BUSCO_MARK = !!on;
+    updateTreeFilterSummary();
+    if (TREE_LAYOUT) renderCircularTree();
+}
+window.setTreeBuscoMark = setTreeBuscoMark;
+
+function toggleTreeFiltersPanel(ev) {
+    if (ev) ev.stopPropagation();
+    const p = document.getElementById('tree-filters-panel');
+    const open = p.style.display === 'none';
+    p.style.display = open ? 'block' : 'none';
+    if (open) hmmUpdateStatus();
+}
+window.toggleTreeFiltersPanel = toggleTreeFiltersPanel;
+document.addEventListener('click', () => {
+    const p = document.getElementById('tree-filters-panel');
+    if (p) p.style.display = 'none';
+});
+
+function resetTreeFilters() {
+    document.getElementById('tree-hmm-members').value = 'og';
+    document.getElementById('tree-hmm-profile').value = 'none';
+    document.getElementById('tree-hmm-evalue').value = '1e-3';
+    document.getElementById('tree-busco-mark').checked = true;
+    TREE_BUSCO_MARK = true;
+    if (TREE_BUSCO_MARGIN < 0) setTreeBuscoRelative(true);
+    document.getElementById('tree-busco-rel').checked = true;
+    setTreeBuscoMin(Number(DATA.busco_min) || 0);
+    setHmmFilter();
+}
+window.resetTreeFilters = resetTreeFilters;
+
+function updateTreeFilterSummary() {
+    const parts = [];
+    if (HMM.members === 'ortho') parts.push('Pairwise orthologs');
+    if (HMM.profile !== 'none') {
+        const name = { panther: 'PANTHER', pfam_all: 'Pfam (all domains)', pfam_any: 'Pfam (any domain)' }[HMM.profile];
+        parts.push(`HMM: ${name} E ≤ ${HMM.evalue.toExponential(0).replace('e+0', '').replace('e', 'e')}`);
+    }
+    if (TREE_BUSCO_MIN > 0) parts.push(`BUSCO ≥ ${TREE_BUSCO_MIN}%${TREE_BUSCO_MARGIN >= 0 ? ' vs. phylum' : ''} (${TREE_BUSCO_NHIDDEN.toLocaleString()} hidden)`);
+    const btn = document.getElementById('tree-filters-btn');
+    if (btn) {
+        btn.innerHTML = parts.length ? `Filters (${parts.length}) &#9662;` : 'Filters &#9662;';
+        btn.style.color = parts.length ? '#38bdf8' : '';
+        btn.style.borderColor = parts.length ? '#38bdf8' : '';
+    }
+    const sum = document.getElementById('tree-filter-summary');
+    if (sum) sum.textContent = parts.join(' · ');
+    const cnt = document.getElementById('tree-busco-count');
+    if (cnt && TREE_LAYOUT) {
+        let low = 0;
+        for (const sp of TREE_LAYOUT.leaf_species) { const b = BUSCO[String(sp)]; if (b && b[0] < BUSCO_MARK_BELOW) low++; }
+        cnt.textContent = (TREE_BUSCO_NHIDDEN ? `${TREE_BUSCO_NHIDDEN.toLocaleString()} genomes hidden. ` : 'Nothing hidden. ') +
+            `${low.toLocaleString()} genomes have BUSCO < ${BUSCO_MARK_BELOW}%` + (TREE_BUSCO_MARK ? ' (faded).' : '.');
+    }
+}
 
 function getTreeGenePresence(geneName) {
     if (!TREE_LAYOUT) return new Uint8Array(0);
@@ -4853,7 +4969,10 @@ function renderCircularTree(scaleOptions = {}) {
                     [x, y] = pt(rP + (rC - rP) * frac, view.nodeA[nid]);
                 }
                 const d = markR, col = geneCol;
-                svgParts.push(`<g class="tree-loss-mark"><title>${gName} lost ${where}</title>` +
+                // Terminal loss in a low-BUSCO genome: faded, may be an assembly gap
+                const lowB = node.leaf && buscoLow(node.sp);
+                const note = lowB ? ` (BUSCO ${buscoOf(node.sp)[0]}%: may be an assembly gap)` : '';
+                svgParts.push(`<g class="tree-loss-mark"${lowB ? ' opacity="0.35"' : ''}><title>${gName} lost ${where}${note}</title>` +
                     `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d * 1.1)}" fill="${col}" stroke="${outline}" stroke-width="1.2" /></g>`);
             });
             const gid = (ev.gain !== null && byId[ev.gain]) ? view.drawId[ev.gain] : -1;
@@ -4888,7 +5007,9 @@ function renderCircularTree(scaleOptions = {}) {
             const attrs = node.leaf
                 ? `class="tree-tile" data-sp="${node.sp}" data-gene="${gName}" data-pres="${isPres ? 1 : 0}" style="cursor:pointer;"`
                 : `class="tree-tile-clade" data-nid="${u.id}" style="cursor:zoom-in;"`;
-            svgParts.push(`<path ${attrs} d="${pathD}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="0.35" />`);
+            // Low-BUSCO genomes: faded tile (their absences may be assembly gaps)
+            const fade = node.leaf && buscoLow(node.sp) ? ' opacity="0.3"' : '';
+            svgParts.push(`<path ${attrs} d="${pathD}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="0.35"${fade} />`);
         });
     });
 
