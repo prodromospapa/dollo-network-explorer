@@ -1465,7 +1465,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-1150';
+const DATA_VERSION = '20261212-1200';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4154,7 +4154,7 @@ const DOMAIN_E = 1e-3;
 const DOMAIN_FAMILY_E = 1e-20;  // a species' protein counts as a copy of the gene: strong PANTHER-family match
 const DOMAIN_PALETTE = ['#f472b6', '#fb923c', '#38bdf8', '#a3e635', '#c084fc', '#facc15', '#2dd4bf', '#f87171', '#e879f9', '#94a3b8'];
 const TREE_DOMAIN_HIDDEN = new Set();  // 'GENE\u0001feature'
-let TREE_DOMAIN_HUMAN_ONLY = false;     // optional: draw only the domain types the human protein has
+let TREE_DOMAIN_HUMAN_ONLY = true;      // optional: draw only the domain types the human protein has
 const domKey = (g, n) => g + '\u0001' + n;
 // Panel to choose which InterProScan features the ring shows
 function toggleDomainChooser(ev) {
@@ -4177,7 +4177,7 @@ function toggleDomainChooser(ev) {
     if (!groups.length) {
         pan.innerHTML = '<div style="color:#94a3b8">Turn on Domains with a gene that has InterProScan data (SCAPER, TTC5, CNOT11).</div>';
     } else {
-        pan.innerHTML = `<label style="display:flex; gap:6px; align-items:center; padding:2px 0 6px; border-bottom:1px solid #334155; cursor:pointer;"><input type="checkbox" id="dom-human-only" ${TREE_DOMAIN_HUMAN_ONLY ? 'checked' : ''}><span>Only domains the human protein has</span></label>` + groups.map(({ g, gI, names, dd }) =>
+        pan.innerHTML = `<label style="display:flex; gap:6px; align-items:center; padding:2px 0 6px; border-bottom:1px solid #334155; cursor:pointer;"><input type="checkbox" id="dom-human-only" ${TREE_DOMAIN_HUMAN_ONLY ? 'checked' : ''}><span>Only domains the human protein has (human as reference)</span></label>` + groups.map(({ g, gI, names, dd }) =>
             `<div style="display:flex; gap:6px; align-items:center; margin:6px 0 3px;"><b style="flex:1; color:${TREE_PALETTE[gI % TREE_PALETTE.length]}">${esc(g)}</b>` +
             `<button type="button" data-g="${esc(g)}" data-all="1" style="font-size:10px">All</button><button type="button" data-g="${esc(g)}" data-all="0" style="font-size:10px">None</button></div>` +
             names.map(n => `<label style="display:flex; gap:6px; align-items:center; padding:1px 0 1px 8px; cursor:pointer;"><input type="checkbox" data-g="${esc(g)}" data-n="${esc(n)}" ${TREE_DOMAIN_HIDDEN.has(domKey(g, n)) ? '' : 'checked'}>` +
