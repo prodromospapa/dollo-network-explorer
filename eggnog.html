@@ -1465,7 +1465,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-1000';
+const DATA_VERSION = '20261212-1015';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4253,6 +4253,26 @@ function treeDomainData(gene) {
     }
     lens.sort((a, b) => a - b);
     const maxLen = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.98))] : 1;
+    if (ipr) {
+        // Different databases often describe the same domain with overlapping signatures (e.g. a
+        // C2H2 zinc finger as both "Zinc finger C2H2-type" and "Matrin/U1-C-like"): per protein,
+        // overlapping domain boxes (> 50% of the shorter) become one, named after the more common
+        for (const a of arch) {
+            if (!a) continue;
+            const dom = a.doms.filter(x => x[4] === 'domain').sort((x, y) => (freq[y[0]] || 0) - (freq[x[0]] || 0) || (y[2] - y[1]) - (x[2] - x[1]));
+            const kept = [];
+            for (const x of dom) {
+                const k = kept.find(k => Math.min(k[2], x[2]) - Math.max(k[1], x[1]) > 0.5 * Math.min(k[2] - k[1], x[2] - x[1]));
+                if (k) { k[1] = Math.min(k[1], x[1]); k[2] = Math.max(k[2], x[2]); if (x[0] !== k[0]) k.alias = (k.alias || []).concat(x[0]); }
+                else kept.push(x.slice());
+            }
+            a.doms = kept.concat(a.doms.filter(x => x[4] !== 'domain')).sort((x, y) => x[1] - y[1]);
+            a.sig = kept.map(x => x[0]).sort().join('|');
+        }
+        Object.keys(freq).forEach(k => { freq[k] = 0; });
+        arch.forEach(a => a && a.doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; }));
+        Object.keys(freq).forEach(k => { if (!freq[k]) delete freq[k]; });
+    }
     const desc = {};
     if (ipr) {
         // most frequent domain types get colours; the rest share one grey
@@ -5296,7 +5316,7 @@ function renderCircularTree(scaleOptions = {}) {
             const aMid = (u.a0 + u.a1) / 2;
             const hs = Math.min((u.a0 - u.a1) * 0.42, 0.9);
             const [xA, yA] = pt(r0, aMid), [xB, yB] = pt(rOf(a.len), aMid);
-            const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
+            const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]}${x.alias ? ' (= ' + [...new Set(x.alias)].join(', ') + ')' : ''} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
                 (cands.length > 1 ? ` (most common of ${cands.length} species)` : '');
             let s = `<g><title>${tip}${a.weak ? `\nNote: weak match to the ${g} family (${a.famE === null ? 'no PANTHER hit' : 'E = ' + a.famE.toExponential(1)}): this species' best protein may not be ${g}` : ''}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
             // disorder under everything (thin, faint), then domains, then coils on top (hatched look)
@@ -5308,7 +5328,7 @@ function renderCircularTree(scaleOptions = {}) {
                     s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.45, aMid - hs * 0.45)}" fill="${backbone}" fill-opacity="0.7" stroke="none" />`;
                 } else if (kind === 'coil') {
                     used.add('\u0000coil');
-                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.7, aMid - hs * 0.7)}" fill="none" stroke="${COIL_COL}" stroke-width="0.5" stroke-dasharray="1 0.6" />`;
+                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.35, aMid - hs * 0.35)}" fill="${COIL_COL}" fill-opacity="0.85" stroke="none" />`;
                 } else {
                     used.add(colOf[c] ? c : '\u0000other');
                     s += `<path d="${sectorPath(r1, r2, aMid + hs, aMid - hs)}" fill="${colOf[c] || OTHER_DOM}" stroke="none" />`;
@@ -5462,7 +5482,7 @@ function renderCircularTree(scaleOptions = {}) {
             seenLeg.add(name);
             y += lineGap;
             const y0 = y - rectH + 1;
-            if (kind === 'coil') svgParts.push(`<rect x="0.5" y="${y0 + 0.5}" width="${rectW - 1}" height="${rectH - 1}" fill="none" stroke="${col}" stroke-width="1" stroke-dasharray="2 1.2" />`);
+            if (kind === 'coil') svgParts.push(`<rect x="0" y="${y0 + rectH * 0.3}" width="${rectW}" height="${rectH * 0.4}" fill="${col}" />`);
             else if (kind === 'disorder') svgParts.push(`<rect x="0" y="${y0 + rectH * 0.35}" width="${rectW}" height="${rectH * 0.3}" fill="${col}" />`);
             else svgParts.push(`<rect x="0" y="${y0}" width="${rectW}" height="${rectH}" rx="2" fill="${col}" />`);
             svgParts.push(`<text x="${rectW + 6}" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">${name.length > 42 ? name.slice(0, 41) + '…' : name}</text>`);
