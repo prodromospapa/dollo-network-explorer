@@ -1463,7 +1463,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261211-2350';
+const DATA_VERSION = '20261212-0030';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4137,7 +4137,11 @@ window.toggleTreeDomains = toggleTreeDomains;
 // Per leaf: the chosen protein's length and non-overlapping domain hits (by Pfam clan)
 function treeDomainData(gene) {
     const d = HMM.scores.get(gene);
-    if (!d || !d.p.length || !d.pfam || d.p.every(r => r.length < 7)) return null;
+    if (!d || !d.p.length) return null;
+    // InterProScan features (all member databases, coils, disorder) when the gene has them,
+    // else the Pfam hits of the human protein's domains
+    const ipr = !!d.ipr_feats && d.p.some(r => r.length > 7 && r[7]);
+    if (!ipr && (!d.pfam || d.p.every(r => r.length < 7))) return null;
     const key = hmmKey(gene);
     if (d._domKey === key) return d._dom;
     const nL = TREE_LAYOUT.n_leaves;
@@ -4145,18 +4149,28 @@ function treeDomainData(gene) {
     const filt = HMM.profile !== 'none';
     d.p.forEach((row, i) => {
         const li = row[0];
-        if (li < 0 || row.length < 7 || (filt && !hmmRowPasses(d, row))) return;
+        if (li < 0 || row.length < 7 || !row[5] || (filt && !hmmRowPasses(d, row))) return;
         const e = row[3] === null ? 1e9 : row[3];
         if (e < bestE[li] || (e === bestE[li] && best[li] >= 0 && row[5] > d.p[best[li]][5])) { bestE[li] = e; best[li] = i; }
     });
-    const clan = d.pfam_clan || d.pfam;
+    const clan = d.pfam_clan || d.pfam || [];
     const names = [];
-    for (const c of clan) if (!names.includes(c)) names.push(c);
+    const kindOf = {};
+    if (ipr) d.ipr_feats.forEach(([l, k]) => { kindOf[l] = k; });
+    else for (const c of clan) if (!names.includes(c)) names.push(c);
+    const freq = {};
     const arch = new Array(nL).fill(null), lens = [];
     for (let li = 0; li < nL; li++) {
         const i = best[li];
         if (i < 0) continue;
         const row = d.p[i];
+        if (ipr) {
+            const doms = (row[7] || []).map(([fi, lo, hi]) => [d.ipr_feats[fi][0], lo, hi, d.ipr_feats[fi][0], d.ipr_feats[fi][1]]);
+            doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; });
+            arch[li] = { len: row[5], doms, pid: row[1], sig: doms.filter(x => x[4] === 'domain').map(x => x[0]).join('|') };
+            lens.push(row[5]);
+            continue;
+        }
         const hits = (row[6] || []).filter(h => h[3] !== null && h[3] <= DOMAIN_E).sort((a, b) => a[3] - b[3]);
         const kept = [];
         for (const h of hits) {
@@ -4164,15 +4178,20 @@ function treeDomainData(gene) {
             kept.push(h);
         }
         kept.sort((a, b) => a[1] - b[1]);
-        const doms = kept.map(h => [clan[h[0]], h[1], h[2], d.pfam[h[0]]]);
+        const doms = kept.map(h => [clan[h[0]], h[1], h[2], d.pfam[h[0]], 'domain']);
         arch[li] = { len: row[5], doms, pid: row[1], sig: doms.map(x => x[0]).join('|') };
         lens.push(row[5]);
     }
     lens.sort((a, b) => a - b);
     const maxLen = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.98))] : 1;
     const desc = {};
-    (d.pfam_clan || d.pfam).forEach((c, k) => { if (!desc[c]) desc[c] = c === d.pfam[k] && d.pfam_desc ? d.pfam_desc[k] : ''; });
-    d._dom = { arch, maxLen, names, desc };
+    if (ipr) {
+        // most frequent domain types get colours; the rest share one grey
+        Object.keys(freq).sort((a, b) => freq[b] - freq[a]).forEach(l => names.push(l));
+    } else {
+        (d.pfam_clan || d.pfam).forEach((c, k) => { if (!desc[c]) desc[c] = c === d.pfam[k] && d.pfam_desc ? d.pfam_desc[k] : ''; });
+    }
+    d._dom = { arch, maxLen, names, desc, ipr };
     d._domKey = key;
     return d._dom;
 }
@@ -5161,7 +5180,9 @@ function renderCircularTree(scaleOptions = {}) {
     // common architecture among their species, shown with a median-length member)
     const domRings = [];
     const colOf = {};  // one colour per domain clan across all rings
-    domGenes.forEach(({ dd }) => dd.names.forEach(n => { if (!colOf[n]) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length % DOMAIN_PALETTE.length]; }));
+    domGenes.forEach(({ dd }) => dd.names.slice(0, 9).forEach(n => { if (!colOf[n] && Object.keys(colOf).length < 9) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length]; }));
+    const OTHER_DOM = '#7c8798';
+    const COIL_COL = isDark ? '#f8fafc' : '#334155';
     domGenes.forEach(({ g, gI, dd }, k) => {
         const r0 = R_DOM_START + k * (DOM_W + 8);
         const used = new Set();
@@ -5190,13 +5211,28 @@ function renderCircularTree(scaleOptions = {}) {
             const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
                 (cands.length > 1 ? ` (most common of ${cands.length} species)` : '');
             let s = `<g><title>${tip}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
-            a.doms.forEach(([c, lo, hi]) => {
-                used.add(c);
-                s += `<path d="${sectorPath(rOf(lo), Math.max(rOf(hi), rOf(lo) + 0.8), aMid + hs, aMid - hs)}" fill="${colOf[c]}" stroke="none" />`;
+            // disorder under everything (thin, faint), then domains, then coils on top (hatched look)
+            const order = { disorder: 0, domain: 1, coil: 2 };
+            a.doms.slice().sort((x, y) => order[x[4] || 'domain'] - order[y[4] || 'domain']).forEach(([c, lo, hi, , kind]) => {
+                const r1 = rOf(lo), r2 = Math.max(rOf(hi), rOf(lo) + 0.8);
+                if (kind === 'disorder') {
+                    used.add('\u0000disorder');
+                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.45, aMid - hs * 0.45)}" fill="${backbone}" fill-opacity="0.7" stroke="none" />`;
+                } else if (kind === 'coil') {
+                    used.add('\u0000coil');
+                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.7, aMid - hs * 0.7)}" fill="none" stroke="${COIL_COL}" stroke-width="0.5" stroke-dasharray="1 0.6" />`;
+                } else {
+                    used.add(colOf[c] ? c : '\u0000other');
+                    s += `<path d="${sectorPath(r1, r2, aMid + hs, aMid - hs)}" fill="${colOf[c] || OTHER_DOM}" stroke="none" />`;
+                }
             });
             svgParts.push(s + '</g>');
         });
-        domRings.push({ g, legend: dd.names.filter(n => used.has(n)).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n]]) });
+        const leg = dd.names.filter(n => used.has(n) && colOf[n]).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n]]);
+        if (used.has('\u0000other')) leg.push(['other domains', OTHER_DOM]);
+        if (used.has('\u0000coil')) leg.push(['coiled coil (dashed outline)', COIL_COL]);
+        if (used.has('\u0000disorder')) leg.push(['disordered region (thin bar)', backbone]);
+        domRings.push({ g, legend: leg });
     });
 
     // 4. Clade Outer Arcs and Labels (click to zoom into the clade)

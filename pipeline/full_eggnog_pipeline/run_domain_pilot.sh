@@ -10,7 +10,7 @@
 # Domain-architecture pilot: rescore TTC5, SCAPER, CNOT11 against their human Pfam
 # domains, now keeping domain coordinates + protein lengths, and re-export the
 # per-gene web files (hmm_scores_eggnog/<GENE>.json). The previous Pfam TSVs are
-# kept in data/hmm_scores/pfam_prev_20261211/.
+# kept in data/hmm_scores/pfam_prev_longest_human_20261211/ (reference was the longest human member).
 set -euo pipefail
 export OMP_NUM_THREADS=$NSLOTS
 export PATH=$HOME/miniconda3/bin:$PATH
@@ -18,9 +18,9 @@ export TMPDIR=${TMPDIR:-/tmp}
 cd /home/prodromosp/dollo-network-explorer
 GENES=TTC5,SCAPER,CNOT11
 S=pipeline/full_eggnog_pipeline/data/hmm_scores
-mkdir -p $S/pfam_prev_20261211
+mkdir -p $S/pfam_prev_longest_human_20261211
 for g in ${GENES//,/ }; do
-    [ -f $S/pfam/$g.tsv ] && mv $S/pfam/$g.tsv $S/pfam_prev_20261211/
+    [ -f $S/pfam/$g.tsv ] && mv $S/pfam/$g.tsv $S/pfam_prev_longest_human_20261211/
 done
 date
 python3 pipeline/full_eggnog_pipeline/05_hmm_scores.py --profile pfam --genes $GENES --threads $NSLOTS

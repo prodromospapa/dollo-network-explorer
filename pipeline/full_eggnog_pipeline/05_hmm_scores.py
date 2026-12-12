@@ -145,6 +145,36 @@ def pfam_domains(human_seq, tmp):
     return names
 
 
+def human_reference(gene, recs, out_dir):
+    """The gene's own human protein among its eggNOG members: (prot_id, seq) or None.
+
+    A gene's member set can hold many human paralogs (SCAPER: 32 human proteins, mostly
+    C2H2 zinc-finger proteins), so "the longest human member" can be another gene. Prefer
+    the human member with the best bit score against the gene's PANTHER family (scores
+    from 05_hmm_scores.py --profile panther, run first); fall back to the longest."""
+    human = [(p, s) for p, s in recs if p.startswith("9606.")]
+    if not human:
+        return None
+    pan = Path(out_dir).parent / "panther" / f"{gene.replace('/', '_')}.tsv"
+    if pan.exists():
+        bits = {}
+        with open(pan) as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if line.startswith("#") or p[0] == "prot_id" or not p[0].startswith("9606."):
+                    continue
+                try:
+                    b = float(p[3])
+                except ValueError:
+                    continue
+                if b == b:  # not nan
+                    bits[p[0]] = b
+        if bits:
+            best = max(bits, key=bits.get)
+            return next((p, s) for p, s in human if p == best)
+    return max(human, key=lambda r: len(r[1]))
+
+
 def score_gene(gene, args, gene_to_pthr):
     out = Path(args.out_dir) / f"{gene.replace('/', '_')}.tsv"
     recs = members(args.db, gene)
@@ -162,12 +192,13 @@ def score_gene(gene, args, gene_to_pthr):
                          fetch_models(PANTHER_HMM.with_suffix(""), [f"{pthr}.mag.pir"], mf)
             header = f"#profile=panther model={','.join(models) or 'none'}"
         else:
-            human = sorted((s for p, s in recs if p.startswith("9606.")), key=len, reverse=True)
+            human = human_reference(gene, recs, args.out_dir)
             if human:
-                names = pfam_domains(human[0], tmp)
+                header_ref = f" ref={human[0]}"
+                names = pfam_domains(human[1], tmp)
                 if names:
                     models = fetch_models(PFAM_HMM, names, os.path.join(tmp, "models.hmm"))
-            header = f"#profile=pfam domains={','.join(models) or 'none'}"
+            header = f"#profile=pfam domains={','.join(models) or 'none'}" + (header_ref if human else "")
         pf_cols = ["e_any", "e_all", "n_dom", "n_req", "length", "domains"]
         cols = ["prot_id", "taxid", "evalue", "bitscore"] + (pf_cols if args.profile == "pfam" else [])
         lines = []
