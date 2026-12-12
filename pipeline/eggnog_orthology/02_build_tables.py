@@ -47,7 +47,9 @@ def main():
                 s = set()
                 for f in r["families"].values():
                     s.update(f["ortho"])
-            calls[r["gene"]] = {str(t) for t in s}
+            # eggNOG lists the orthologs OF the human protein, so human itself is not among
+            # them (only human in-paralogs are); the query species has the gene by definition
+            calls[r["gene"]] = {str(t) for t in s} | {"9606"}
     print(f"{len(calls)} genes in {args.jsonl}")
 
     OUT_DIR.mkdir(exist_ok=True)

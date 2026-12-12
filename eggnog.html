@@ -1067,6 +1067,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
             </label>
+            <select id="tree-loss-model" onchange="setTreeLossModel(this.value)" title="Dollo: one gain, losses at the largest clades without the gene. Probabilistic: per-gene gain/loss model on the eukaryote tree in which an absence can be a missed gene, more likely in genomes with low BUSCO completeness; losses shown when their posterior probability is at least 0.5. Pilot: SCAPER, TTC5, CNOT11 only." style="font-size:11px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:4px; padding:1px 4px;"><option value="dollo">Dollo</option><option value="prob">Probabilistic</option></select>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Outer ring per gene: each species' protein drawn to scale (line = length) with its InterProScan features: domains (Pfam, SMART, CDD, PROSITE, merged by InterPro entry) in colour, coiled coils as dashed outlines, disordered regions as thin bars. One protein per species: its best match to the gene's PANTHER family. Collapsed wedges show their most common architecture.">
                 <input type="checkbox" id="tree-domains-toggle" onchange="toggleTreeDomains(this.checked)" style="cursor:pointer;">
                 Domains
@@ -1463,7 +1464,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-0130';
+const DATA_VERSION = '20261212-0215';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4110,7 +4111,30 @@ function setTreeBuscoRelative(on) {
 }
 window.setTreeBuscoRelative = setTreeBuscoRelative;
 
+// Loss model: 'dollo' (single gain, losses at the largest clades without the gene) or 'prob'
+// (gain/loss model with BUSCO-aware absences, 08_prob_losses.py; losses with posterior >= 0.5)
+let TREE_LOSS_MODEL = 'dollo';
+function setTreeLossModel(m) {
+    TREE_LOSS_MODEL = m;
+    if (m === 'prob') TREE_SELECTED_GENES.forEach(g => hmmEnsure(g));
+    renderCircularTree();
+}
+window.setTreeLossModel = setTreeLossModel;
+let TREE_LEAF_NODE = null;
+function treeProbEvents(geneName) {
+    if (TREE_LOSS_MODEL !== 'prob' || !TREE_LAYOUT) return null;
+    const d = HMM.scores.get(geneName);
+    if (!d) { hmmEnsure(geneName); return null; }
+    const pr = d.prob && d.prob[IS_ORTHO_DS ? 'orthologs' : 'homologs'];
+    if (!pr) return null;
+    if (!TREE_LEAF_NODE) { TREE_LEAF_NODE = new Int32Array(TREE_LAYOUT.n_leaves); TREE_LAYOUT.nodes.forEach(n => { if (n.leaf) TREE_LEAF_NODE[n.leaf_idx] = n.id; }); }
+    const probs = new Map(pr.loss.filter(x => x[1] >= 0.5));
+    return { gain: null, losses: [...probs.keys()], probs, missed: pr.missed.filter(x => x[1] >= 0.5).map(([li, p]) => [TREE_LEAF_NODE[li], p]) };
+}
+
 function getTreeGeneEvents(geneName) {
+    const pe = treeProbEvents(geneName);
+    if (pe) return pe;
     const he = hmmTreeEvents(geneName);
     if (he) return he;
     const gi = TREE_GENE_IDX[geneName];
@@ -4254,7 +4278,7 @@ async function hmmLoad(gene) {
 function hmmRowPasses(d, row) {
     if (HMM.members === 'ortho') {
         if (!d.ortho) return true; // no ortholog list for this gene yet
-        if (!d._orthoSet) d._orthoSet = new Set(d.ortho);
+        if (!d._orthoSet) { d._orthoSet = new Set(d.ortho); d._orthoSet.add(TREE_LAYOUT.leaf_species.indexOf('9606')); } // + the query species
         if (!d._orthoSet.has(row[0])) return false;
     }
     if (HMM.profile === 'none') return true;
@@ -4280,6 +4304,7 @@ function hmmTreePresence(gene) {
         const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
         for (const row of d.p) if (row[0] >= 0 && hmmRowPasses(d, row)) pres[row[0]] = 1;
         if (HMM.profile === 'none' && !IS_ORTHO_DS && d.ortho) for (const li of d.ortho) pres[li] = 1;
+        if (IS_ORTHO_DS || HMM.profile === 'none') { const h = TREE_LAYOUT.leaf_species.indexOf('9606'); if (h >= 0 && d.p.some(r => r[0] === h)) pres[h] = 1; }
         // Orthologs dataset: the HMM filter narrows the dataset's ortholog calls
         if (IS_ORTHO_DS) { const base = treeDatasetPresence(gene); for (let i = 0; i < pres.length; i++) pres[i] &= base[i]; }
         HMM.cache.set(hmmKey(gene), c = { pres });
@@ -5136,12 +5161,24 @@ function renderCircularTree(scaleOptions = {}) {
                 }
                 const d = markR, col = geneCol;
                 // Terminal loss in a low-BUSCO genome: faded, may be an assembly gap
-                const lowB = node.leaf && buscoLow(node.sp);
-                const note = lowB ? ` (BUSCO ${buscoOf(node.sp)[0]}%: may be an assembly gap)` : '';
-                svgParts.push(`<g class="tree-loss-mark"${lowB ? ' opacity="0.35"' : ''}><title>${gName} lost ${where}${note}</title>` +
+                const pP = ev.probs ? ev.probs.get(lossId) : null;
+                const lowB = !ev.probs && node.leaf && buscoLow(node.sp);
+                const note = pP !== null && pP !== undefined ? `, P = ${pP.toFixed(2)} (gain/loss model with BUSCO-aware absences)`
+                    : lowB ? ` (BUSCO ${buscoOf(node.sp)[0]}%: may be an assembly gap)` : '';
+                const op = pP ? Math.max(0.3, (pP - 0.5) * 2) : (lowB ? 0.35 : 1);
+                svgParts.push(`<g class="tree-loss-mark"${op < 1 ? ` opacity="${op.toFixed(2)}"` : ''}><title>${gName} lost ${where}${note}</title>` +
                     (hiddenLin
                         ? `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d * 1.1)}" fill="${outline}" fill-opacity="0.6" stroke="${col}" stroke-width="1.6" stroke-dasharray="2 1.5" /></g>`
                         : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d * 1.1)}" fill="${col}" stroke="${outline}" stroke-width="1.2" /></g>`));
+            });
+            // Probabilistic model: absent species where the gene is probably present but was missed
+            (ev.missed || []).forEach(([leafId, p]) => {
+                const nid = view.drawId[leafId];
+                if (nid === undefined || nid < 0 || nid === view.rootId) return;
+                const rC = view.nodeR[nid];
+                const [x, y] = pt(rC, view.nodeA[nid]);
+                svgParts.push(`<g class="tree-missed-mark"><title>${gName}: absent in ${treeNodeLabel(byId[leafId])}, but probably present and missed (P = ${p.toFixed(2)}; BUSCO ${(buscoOf(byId[leafId].sp) || ['?'])[0]}%)</title>` +
+                    `<rect x="${f(x - markR * 0.8)}" y="${f(y - markR * 0.8)}" width="${f(markR * 1.6)}" height="${f(markR * 1.6)}" fill="none" stroke="${geneCol}" stroke-width="1.3" transform="rotate(45 ${f(x)} ${f(y)})" /></g>`);
             });
             const gid = (ev.gain !== null && byId[ev.gain]) ? view.drawId[ev.gain] : -1;
             if (gid >= 0) {
@@ -5344,9 +5381,13 @@ function renderCircularTree(scaleOptions = {}) {
     }
     let y = legendBottom + Math.round(20 * textScale);
     if (TREE_SHOW_LOSSES && TREE_EVENTS && TREE_SELECTED_GENES.length > 0) {
-        svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">Dollo events</text>`);
+        svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">${TREE_LOSS_MODEL === 'prob' ? 'Loss events (probabilistic model)' : 'Dollo events'}</text>`);
         y += Math.round(14 * textScale);
         svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">&#9679; inferred loss &#8226; &#9675; origin, in the gene's colour (hover: gene, event, where)</text>`);
+        if (TREE_LOSS_MODEL === 'prob') {
+            y += Math.round(13 * textScale);
+            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Probabilistic: losses with P &#8805; 0.5 (fainter = less sure); &#9671; absent but probably present (missed); genes without model output use Dollo</text>`);
+        }
         if (view.keep) {
             y += Math.round(13 * textScale);
             svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Dashed ring = loss in a lineage hidden by a filter, drawn where it branches off</text>`);
