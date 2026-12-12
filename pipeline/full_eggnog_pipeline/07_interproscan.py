@@ -6,7 +6,7 @@ domain-architecture ring in eggnog.html.
   web     read InterProScan's TSV and add the features to
           hmm_scores_eggnog/<GENE>.json (export_hmm_scores_web.py output):
             "ipr_feats": [[label, kind], ...]       kind: domain | coil | disorder
-            row[7] (per protein): [[feat_index, start, end], ...]
+            row[7] (per protein): [[feat_index, start, end, E-value or null], ...]
           Feature label: the InterPro entry name when the signature is integrated
           (so a Pfam, SMART and PROSITE hit on the same domain become one feature),
           else the signature's own name; Coils -> "Coiled coil", MobiDB-lite -> "Disorder".
@@ -65,7 +65,11 @@ def cmd_web(args):
                 label, kind = "Disorder", "disorder"
             else:
                 label, kind = (ipr_name or (desc if desc not in ("", "-") else acc)), "domain"
-            feats[prot].append((label, kind, start, end))
+            try:  # column 9: E-value (Pfam, SMART, CDD, ...) or "-" (PROSITE patterns, Coils, MobiDB)
+                ev = float(p[8])
+            except ValueError:
+                ev = None
+            feats[prot].append((label, kind, start, end, ev))
     print(f"InterProScan features for {len(feats)} proteins")
 
     for g in args.genes.split(","):
@@ -75,18 +79,20 @@ def cmd_web(args):
         index, labels = {}, []
         for row in doc["p"]:
             merged = defaultdict(list)
-            for label, kind, a, b in sorted(feats.get(row[1], []), key=lambda x: x[2]):
+            for label, kind, a, b, ev in sorted(feats.get(row[1], []), key=lambda x: x[2]):
                 spans = merged[(label, kind)]
                 if spans and a <= spans[-1][1]:
                     spans[-1][1] = max(spans[-1][1], b)
+                    if ev is not None and (spans[-1][2] is None or ev < spans[-1][2]):
+                        spans[-1][2] = ev
                 else:
-                    spans.append([a, b])
+                    spans.append([a, b, ev])
             out = []
             for (label, kind), spans in merged.items():
                 if (label, kind) not in index:
                     index[(label, kind)] = len(labels)
                     labels.append([label, kind])
-                out += [[index[(label, kind)], a, b] for a, b in spans]
+                out += [[index[(label, kind)], a, b, ev] for a, b, ev in spans]
             out.sort(key=lambda x: x[1])
             while len(row) < 7:
                 row.append(None)

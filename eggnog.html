@@ -1465,7 +1465,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-1045';
+const DATA_VERSION = '20261212-1100';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4180,7 +4180,7 @@ function toggleDomainChooser(ev) {
             `<div style="display:flex; gap:6px; align-items:center; margin:6px 0 3px;"><b style="flex:1; color:${TREE_PALETTE[gI % TREE_PALETTE.length]}">${esc(g)}</b>` +
             `<button type="button" data-g="${esc(g)}" data-all="1" style="font-size:10px">All</button><button type="button" data-g="${esc(g)}" data-all="0" style="font-size:10px">None</button></div>` +
             names.map(n => `<label style="display:flex; gap:6px; align-items:center; padding:1px 0 1px 8px; cursor:pointer;"><input type="checkbox" data-g="${esc(g)}" data-n="${esc(n)}" ${TREE_DOMAIN_HIDDEN.has(domKey(g, n)) ? '' : 'checked'}>` +
-                `<span style="flex:1">${esc(n)}${dd.kindOf[n] && dd.kindOf[n] !== 'domain' ? ` <i style="color:#94a3b8">(${dd.kindOf[n]})</i>` : ''}</span><span style="color:#64748b">${dd.allFreq[n]}</span></label>`).join('')
+                `<span style="flex:1">${esc(n)}</span><span style="color:#64748b">${dd.allFreq[n]}</span></label>`).join('')
         ).join('');
         pan.querySelectorAll('input[data-n]').forEach(cb => cb.onchange = () => {
             const k = domKey(cb.dataset.g, cb.dataset.n);
@@ -4249,8 +4249,9 @@ function treeDomainData(gene) {
         if (i < 0) continue;
         const row = d.p[i];
         if (ipr) {
-            const doms = (row[7] || []).map(([fi, lo, hi]) => [d.ipr_feats[fi][0], lo, hi, d.ipr_feats[fi][0], d.ipr_feats[fi][1]]);
-            doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; allFreq[x[0]] = (allFreq[x[0]] || 0) + 1; });
+            const doms = (row[7] || []).filter(([fi]) => d.ipr_feats[fi][1] === 'domain')
+                .map(([fi, lo, hi, ev]) => [d.ipr_feats[fi][0], lo, hi, d.ipr_feats[fi][0], 'domain', ev === undefined ? null : ev]);
+            doms.forEach(x => { freq[x[0]] = (freq[x[0]] || 0) + 1; });
             arch[li] = { len: row[5], doms, pid: row[1], sig: doms.filter(x => x[4] === 'domain').map(x => x[0]).join('|'), weak: !(row[2] !== null && row[2] <= DOMAIN_FAMILY_E), famE: row[2] };
             lens.push(row[5]);
             continue;
@@ -4269,24 +4270,25 @@ function treeDomainData(gene) {
     lens.sort((a, b) => a - b);
     const maxLen = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.98))] : 1;
     if (ipr) {
-        // Different databases often describe the same domain with overlapping signatures (e.g. a
-        // C2H2 zinc finger as both "Zinc finger C2H2-type" and "Matrin/U1-C-like"): per protein,
-        // overlapping domain boxes (> 50% of the shorter) become one, named after the more common
+        // One domain per region: per protein, domains are taken in order of confidence (lowest
+        // E-value; signatures without one, e.g. PROSITE profiles, after those) and any domain that
+        // overlaps one already kept is dropped (listed in the tooltip as "also matched")
         for (const a of arch) {
             if (!a) continue;
-            const dom = a.doms.filter(x => x[4] === 'domain').sort((x, y) => (freq[y[0]] || 0) - (freq[x[0]] || 0) || (y[2] - y[1]) - (x[2] - x[1]));
+            const conf = x => (x[5] === null || x[5] === undefined ? 1e9 : x[5]);
+            const dom = a.doms.slice().sort((x, y) => conf(x) - conf(y) || (y[2] - y[1]) - (x[2] - x[1]));
             const kept = [];
             for (const x of dom) {
-                const k = kept.find(k => Math.min(k[2], x[2]) - Math.max(k[1], x[1]) > 0.5 * Math.min(k[2] - k[1], x[2] - x[1]));
-                if (k) { k[1] = Math.min(k[1], x[1]); k[2] = Math.max(k[2], x[2]); if (x[0] !== k[0]) k.alias = (k.alias || []).concat(x[0]); }
+                const k = kept.find(k => Math.min(k[2], x[2]) >= Math.max(k[1], x[1]));
+                if (k) { if (x[0] !== k[0]) k.alias = (k.alias || []).concat(x[0]); }
                 else kept.push(x.slice());
             }
-            a.doms = kept.concat(a.doms.filter(x => x[4] !== 'domain')).sort((x, y) => x[1] - y[1]);
-            a.sig = kept.map(x => x[0]).sort().join('|');
+            a.doms = kept.sort((x, y) => x[1] - y[1]);
+            a.sig = kept.map(x => x[0]).join('|');
         }
         Object.keys(freq).forEach(k => { freq[k] = 0; });
-        arch.forEach(a => a && a.doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; }));
-        Object.keys(freq).forEach(k => { if (!freq[k]) delete freq[k]; });
+        arch.forEach(a => a && a.doms.forEach(x => { freq[x[0]] = (freq[x[0]] || 0) + 1; }));
+        Object.keys(freq).forEach(k => { if (!freq[k]) delete freq[k]; else allFreq[k] = freq[k]; });
     }
     const desc = {};
     if (ipr) {
@@ -5309,7 +5311,8 @@ function renderCircularTree(scaleOptions = {}) {
     const colOf = {};  // one colour per domain clan across all rings
     // each gene's most common domain types get colours (shared when two genes have the same domain)
     const perGene = Math.max(3, Math.floor(9 / Math.max(1, domGenes.length)));
-    domGenes.forEach(({ g, dd }) => dd.names.filter(n => !TREE_DOMAIN_HIDDEN.has(domKey(g, n))).slice(0, perGene).forEach(n => { if (!colOf[n] && Object.keys(colOf).length < 9) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length]; }));
+    const domColour = i => i < DOMAIN_PALETTE.length ? DOMAIN_PALETTE[i] : `hsl(${Math.round((i * 137.5) % 360)}, 62%, ${i % 2 ? 58 : 70}%)`;
+    domGenes.forEach(({ g, dd }) => dd.names.filter(n => !TREE_DOMAIN_HIDDEN.has(domKey(g, n))).forEach(n => { if (!colOf[n]) colOf[n] = domColour(Object.keys(colOf).length); }));
     const OTHER_DOM = '#7c8798';
     const COIL_COL = isDark ? '#f8fafc' : '#334155';
     domGenes.forEach(({ g, gI, dd }, k) => {
@@ -5337,32 +5340,19 @@ function renderCircularTree(scaleOptions = {}) {
             const aMid = (u.a0 + u.a1) / 2;
             const hs = Math.min((u.a0 - u.a1) * 0.42, 0.9);
             const [xA, yA] = pt(r0, aMid), [xB, yB] = pt(rOf(a.len), aMid);
-            const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]}${x.alias ? ' (= ' + [...new Set(x.alias)].join(', ') + ')' : ''} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
+            const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]} ${x[1]}-${x[2]}${x[5] !== null && x[5] !== undefined ? ' (E ' + x[5].toExponential(0) + ')' : ''}${x.alias ? ' [also matched: ' + [...new Set(x.alias)].join(', ') + ']' : ''}`).join(', ') : ', no domain hit') +
                 (cands.length > 1 ? ` (most common of ${cands.length} species)` : '');
             let s = `<g><title>${tip}${a.weak ? `\nNote: weak match to the ${g} family (${a.famE === null ? 'no PANTHER hit' : 'E = ' + a.famE.toExponential(1)}): this species' best protein may not be ${g}` : ''}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
-            // disorder under everything (thin, faint), then domains, then coils on top (hatched look)
-            const order = { disorder: 0, domain: 1, coil: 2 };
-            a.doms.filter(x => !TREE_DOMAIN_HIDDEN.has(domKey(g, x[0]))).sort((x, y) => order[x[4] || 'domain'] - order[y[4] || 'domain']).forEach(([c, lo, hi, , kind]) => {
+            a.doms.filter(x => !TREE_DOMAIN_HIDDEN.has(domKey(g, x[0]))).forEach(([c, lo, hi]) => {
                 const r1 = rOf(lo), r2 = Math.max(rOf(hi), rOf(lo) + 0.8);
-                if (kind === 'disorder') {
-                    used.add('\u0000disorder');
-                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.45, aMid - hs * 0.45)}" fill="${backbone}" fill-opacity="0.7" stroke="none" />`;
-                } else if (kind === 'coil') {
-                    used.add('\u0000coil');
-                    s += `<path d="${sectorPath(r1, r2, aMid + hs * 0.35, aMid - hs * 0.35)}" fill="${COIL_COL}" fill-opacity="0.85" stroke="none" />`;
-                } else {
-                    used.add(colOf[c] ? c : '\u0000other');
-                    s += `<path d="${sectorPath(r1, r2, aMid + hs, aMid - hs)}" fill="${colOf[c] || OTHER_DOM}" stroke="none" />`;
-                }
+                used.add(c);
+                s += `<path d="${sectorPath(r1, r2, aMid + hs, aMid - hs)}" fill="${colOf[c]}" stroke="none" />`;
             });
             svgParts.push(s + '</g>');
         });
         const leg = dd.names.filter(n => used.has(n) && colOf[n]).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n], 'domain', n]);
-        if (used.has('\u0000other')) leg.push(['Other domains', OTHER_DOM, 'domain']);
-        if (used.has('\u0000coil')) leg.push(['Coiled coil', COIL_COL, 'coil', 'Coiled coil']);
-        if (used.has('\u0000disorder')) leg.push(['Disordered region', backbone, 'disorder', 'Disorder']);
         Object.keys(dd.allFreq || {}).filter(n => TREE_DOMAIN_HIDDEN.has(domKey(g, n))).sort((a, b) => dd.allFreq[b] - dd.allFreq[a])
-            .forEach(n => leg.push([n === 'Disorder' ? 'Disordered region' : n, '#475569', dd.kindOf[n] || 'domain', n, true]));
+            .forEach(n => leg.push([n, '#475569', 'domain', n, true]));
         domRings.push({ g, legend: leg });
     });
 
