@@ -71,6 +71,19 @@ def cmd_web(args):
                 ev = None
             feats[prot].append((label, kind, start, end, ev))
     print(f"InterProScan features for {len(feats)} proteins")
+    # Pfam families newer than InterProScan's Pfam (hmmsearch --domtblout of the current release)
+    for dt in (args.extra_domtbl or []):
+        n = 0
+        with open(dt) as f:
+            for line in f:
+                if line.startswith("#"):
+                    continue
+                p = line.split(None, 22)
+                desc = p[22].strip() if len(p) > 22 else ""
+                label = desc if desc and desc != "-" else p[3]
+                feats[p[0]].append((label, "domain", int(p[19]), int(p[20]), float(p[12])))
+                n += 1
+        print(f"{dt}: {n} extra Pfam domain hits")
 
     for g in args.genes.split(","):
         g = g.strip()
@@ -116,6 +129,7 @@ def main():
     b = sub.add_parser("web")
     b.add_argument("--genes", required=True)
     b.add_argument("--tsv", required=True)
+    b.add_argument("--extra-domtbl", action="append", help="hmmsearch --domtblout of extra Pfam families (repeatable)")
     args = ap.parse_args()
     {"fasta": cmd_fasta, "web": cmd_web}[args.cmd](args)
 
