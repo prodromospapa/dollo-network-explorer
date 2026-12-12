@@ -1072,6 +1072,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-domains-toggle" onchange="toggleTreeDomains(this.checked)" style="cursor:pointer;">
                 Domains
             </label>
+            <button type="button" id="tree-domains-choose" onclick="toggleDomainChooser(event)" title="Choose which domains / features the ring shows" style="font-size:11px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:4px; padding:1px 6px; cursor:pointer;">Choose&#8230;</button>
             <span id="tree-focus-bar" style="display:none; align-items:center; gap:6px; font-size:11px; color:#38bdf8; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.3); padding:2px 4px 2px 8px; border-radius:10px;">
                 <span id="tree-focus-label"></span>
                 <button class="btn" style="padding:1px 7px; font-size:11px;" onclick="treeFocusBack()" title="Go back to the previous zoom level">Back</button>
@@ -1464,7 +1465,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-0930';
+const DATA_VERSION = '20261212-1000';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4152,6 +4153,47 @@ let TREE_SHOW_DOMAINS = false;
 const DOMAIN_E = 1e-3;
 const DOMAIN_FAMILY_E = 1e-20;  // a species' protein counts as a copy of the gene: strong PANTHER-family match
 const DOMAIN_PALETTE = ['#f472b6', '#fb923c', '#38bdf8', '#a3e635', '#c084fc', '#facc15', '#2dd4bf', '#f87171', '#e879f9', '#94a3b8'];
+const TREE_DOMAIN_HIDDEN = new Set();
+// Panel to choose which InterProScan features the ring shows
+function toggleDomainChooser(ev) {
+    if (ev) ev.stopPropagation();
+    let pan = document.getElementById('domain-chooser');
+    if (pan) { pan.remove(); return; }
+    const cnt = {}, kind = {};
+    TREE_SELECTED_GENES.forEach(g => {
+        const dd = HMM.scores.get(g) && treeDomainData(g);
+        if (!dd || !dd.allFreq) return;
+        Object.entries(dd.allFreq).forEach(([n, c]) => { cnt[n] = (cnt[n] || 0) + c; kind[n] = dd.kindOf[n]; });
+    });
+    const names = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
+    pan = document.createElement('div');
+    pan.id = 'domain-chooser';
+    const btn = document.getElementById('tree-domains-choose').getBoundingClientRect();
+    pan.style.cssText = `position:fixed; left:${btn.left}px; top:${btn.bottom + 4}px; z-index:9999; max-height:60vh; overflow:auto; background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:8px; padding:8px 10px; font-size:11px; min-width:280px; box-shadow:0 8px 24px rgba(0,0,0,.5);`;
+    pan.onclick = e => e.stopPropagation();
+    if (!names.length) {
+        pan.innerHTML = '<div style="color:#94a3b8">Turn on Domains with a gene that has InterProScan data (SCAPER, TTC5, CNOT11).</div>';
+    } else {
+        const esc = x => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+        pan.innerHTML = `<div style="display:flex; gap:6px; margin-bottom:6px; align-items:center;"><b style="flex:1">Show features</b>` +
+            `<button type="button" data-all="1" style="font-size:10px">All</button><button type="button" data-all="0" style="font-size:10px">None</button></div>` +
+            names.map(n => `<label style="display:flex; gap:6px; align-items:center; padding:1px 0; cursor:pointer;"><input type="checkbox" data-n="${esc(n)}" ${TREE_DOMAIN_HIDDEN.has(n) ? '' : 'checked'}>` +
+                `<span style="flex:1">${esc(n)}${kind[n] && kind[n] !== 'domain' ? ` <i style="color:#94a3b8">(${kind[n]})</i>` : ''}</span><span style="color:#64748b">${cnt[n]}</span></label>`).join('');
+        pan.querySelectorAll('input[data-n]').forEach(cb => cb.onchange = () => {
+            if (cb.checked) TREE_DOMAIN_HIDDEN.delete(cb.dataset.n); else TREE_DOMAIN_HIDDEN.add(cb.dataset.n);
+            renderCircularTree();
+        });
+        pan.querySelectorAll('button[data-all]').forEach(b => b.onclick = () => {
+            const on = b.dataset.all === '1';
+            names.forEach(n => on ? TREE_DOMAIN_HIDDEN.delete(n) : TREE_DOMAIN_HIDDEN.add(n));
+            pan.querySelectorAll('input[data-n]').forEach(cb => { cb.checked = on; });
+            renderCircularTree();
+        });
+    }
+    document.body.appendChild(pan);
+    setTimeout(() => document.addEventListener('click', function close() { pan.remove(); document.removeEventListener('click', close); }), 0);
+}
+window.toggleDomainChooser = toggleDomainChooser;
 function toggleTreeDomains(on) {
     TREE_SHOW_DOMAINS = !!on;
     if (on) TREE_SELECTED_GENES.forEach(g => hmmEnsure(g));
@@ -4176,8 +4218,6 @@ function treeDomainData(gene) {
     d.p.forEach((row, i) => {
         const li = row[0];
         if (li < 0 || row.length < 7 || !row[5] || (filt && !hmmRowPasses(d, row))) return;
-        // draw a species only when it has a copy of this gene: a strong PANTHER-family match
-        if (!(row[2] !== null && row[2] <= DOMAIN_FAMILY_E)) return;
         // the species' copy of this gene: best PANTHER-family match (not the best Pfam hit, which can be a paralog)
         const e = row[2] !== null && row[2] !== undefined ? row[2] : (row[3] === null ? 1e9 : 1e6 + row[3]);
         if (e < bestE[li] || (e === bestE[li] && best[li] >= 0 && row[5] > d.p[best[li]][5])) { bestE[li] = e; best[li] = i; }
@@ -4187,7 +4227,7 @@ function treeDomainData(gene) {
     const kindOf = {};
     if (ipr) d.ipr_feats.forEach(([l, k]) => { kindOf[l] = k; });
     else for (const c of clan) if (!names.includes(c)) names.push(c);
-    const freq = {};
+    const freq = {}, allFreq = {};
     const arch = new Array(nL).fill(null), lens = [];
     for (let li = 0; li < nL; li++) {
         const i = best[li];
@@ -4195,8 +4235,8 @@ function treeDomainData(gene) {
         const row = d.p[i];
         if (ipr) {
             const doms = (row[7] || []).map(([fi, lo, hi]) => [d.ipr_feats[fi][0], lo, hi, d.ipr_feats[fi][0], d.ipr_feats[fi][1]]);
-            doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; });
-            arch[li] = { len: row[5], doms, pid: row[1], sig: doms.filter(x => x[4] === 'domain').map(x => x[0]).join('|') };
+            doms.forEach(x => { if (x[4] === 'domain') freq[x[0]] = (freq[x[0]] || 0) + 1; allFreq[x[0]] = (allFreq[x[0]] || 0) + 1; });
+            arch[li] = { len: row[5], doms, pid: row[1], sig: doms.filter(x => x[4] === 'domain').map(x => x[0]).join('|'), weak: !(row[2] !== null && row[2] <= DOMAIN_FAMILY_E), famE: row[2] };
             lens.push(row[5]);
             continue;
         }
@@ -4220,7 +4260,7 @@ function treeDomainData(gene) {
     } else {
         (d.pfam_clan || d.pfam).forEach((c, k) => { if (!desc[c]) desc[c] = c === d.pfam[k] && d.pfam_desc ? d.pfam_desc[k] : ''; });
     }
-    d._dom = { arch, maxLen, names, desc, ipr };
+    d._dom = { arch, maxLen, names, desc, ipr, allFreq, kindOf };
     d._domKey = key;
     return d._dom;
 }
@@ -5228,7 +5268,7 @@ function renderCircularTree(scaleOptions = {}) {
     const colOf = {};  // one colour per domain clan across all rings
     // each gene's most common domain types get colours (shared when two genes have the same domain)
     const perGene = Math.max(3, Math.floor(9 / Math.max(1, domGenes.length)));
-    domGenes.forEach(({ dd }) => dd.names.slice(0, perGene).forEach(n => { if (!colOf[n] && Object.keys(colOf).length < 9) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length]; }));
+    domGenes.forEach(({ dd }) => dd.names.filter(n => !TREE_DOMAIN_HIDDEN.has(n)).slice(0, perGene).forEach(n => { if (!colOf[n] && Object.keys(colOf).length < 9) colOf[n] = DOMAIN_PALETTE[Object.keys(colOf).length]; }));
     const OTHER_DOM = '#7c8798';
     const COIL_COL = isDark ? '#f8fafc' : '#334155';
     domGenes.forEach(({ g, gI, dd }, k) => {
@@ -5258,10 +5298,10 @@ function renderCircularTree(scaleOptions = {}) {
             const [xA, yA] = pt(r0, aMid), [xB, yB] = pt(rOf(a.len), aMid);
             const tip = `${g}: ${a.pid}, ${a.len} aa` + (a.doms.length ? ' • ' + a.doms.map(x => `${x[3]} ${x[1]}-${x[2]}`).join(', ') : ', no domain hit') +
                 (cands.length > 1 ? ` (most common of ${cands.length} species)` : '');
-            let s = `<g><title>${tip}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
+            let s = `<g><title>${tip}${a.weak ? `\nNote: weak match to the ${g} family (${a.famE === null ? 'no PANTHER hit' : 'E = ' + a.famE.toExponential(1)}): this species' best protein may not be ${g}` : ''}</title><path d="M ${f(xA)} ${f(yA)} L ${f(xB)} ${f(yB)}" stroke="${backbone}" stroke-width="0.7" />`;
             // disorder under everything (thin, faint), then domains, then coils on top (hatched look)
             const order = { disorder: 0, domain: 1, coil: 2 };
-            a.doms.slice().sort((x, y) => order[x[4] || 'domain'] - order[y[4] || 'domain']).forEach(([c, lo, hi, , kind]) => {
+            a.doms.filter(x => !TREE_DOMAIN_HIDDEN.has(x[0])).sort((x, y) => order[x[4] || 'domain'] - order[y[4] || 'domain']).forEach(([c, lo, hi, , kind]) => {
                 const r1 = rOf(lo), r2 = Math.max(rOf(hi), rOf(lo) + 0.8);
                 if (kind === 'disorder') {
                     used.add('\u0000disorder');
@@ -5276,10 +5316,10 @@ function renderCircularTree(scaleOptions = {}) {
             });
             svgParts.push(s + '</g>');
         });
-        const leg = dd.names.filter(n => used.has(n) && colOf[n]).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n]]);
-        if (used.has('\u0000other')) leg.push(['other domains', OTHER_DOM]);
-        if (used.has('\u0000coil')) leg.push(['coiled coil (dashed outline)', COIL_COL]);
-        if (used.has('\u0000disorder')) leg.push(['disordered region (thin bar)', backbone]);
+        const leg = dd.names.filter(n => used.has(n) && colOf[n]).map(n => [n + (dd.desc[n] ? ` (${dd.desc[n]})` : ''), colOf[n], 'domain']);
+        if (used.has('\u0000other')) leg.push(['Other domains', OTHER_DOM, 'domain']);
+        if (used.has('\u0000coil')) leg.push(['Coiled coil', COIL_COL, 'coil']);
+        if (used.has('\u0000disorder')) leg.push(['Disordered region', backbone, 'disorder']);
         domRings.push({ g, legend: leg });
     });
 
@@ -5346,7 +5386,6 @@ function renderCircularTree(scaleOptions = {}) {
         legendBottom = itemStartY + lI * lineGap;
     } else {
         svgParts.push(`<text x="0" y="0" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">Branch Color: Gene Presence</text>`);
-        svgParts.push(`<text x="0" y="${Math.round(14 * textScale)}" font-size="${legSubSz}" fill="${legSubCol}">(presence combinations)</text>`);
 
         const noneCol = isDark ? '#334155' : '#cbd5e1';
         const allCol = isDark ? '#ffffff' : '#111827';
@@ -5389,14 +5428,14 @@ function renderCircularTree(scaleOptions = {}) {
     if (TREE_SHOW_LOSSES && TREE_EVENTS && TREE_SELECTED_GENES.length > 0) {
         svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">${TREE_LOSS_MODEL === 'prob' ? 'Loss events (probabilistic model)' : 'Dollo events'}</text>`);
         y += Math.round(14 * textScale);
-        svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">&#9679; inferred loss &#8226; &#9675; origin, in the gene's colour (hover: gene, event, where)</text>`);
+        svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">&#9679; loss &#160; &#9675; origin (hover for details)</text>`);
         if (TREE_LOSS_MODEL === 'prob') {
             y += Math.round(13 * textScale);
-            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Probabilistic: losses with P &#8805; 0.5 (fainter = less sure); &#9671; absent but probably present (missed); genes without model output use Dollo</text>`);
+            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">P &#8805; 0.5, fainter = less sure &#160; &#9671; probably missed</text>`);
         }
         if (view.keep) {
             y += Math.round(13 * textScale);
-            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Dashed ring = loss in a lineage hidden by a filter, drawn where it branches off</text>`);
+            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Dashed = loss in a filtered-out lineage</text>`);
         }
         TREE_SELECTED_GENES.forEach((g, gI) => {
             const n = getTreeGeneEvents(g).losses.length;
@@ -5407,30 +5446,33 @@ function renderCircularTree(scaleOptions = {}) {
         });
         if (typeof TREE_BUSCO_MARK !== 'undefined' && TREE_BUSCO_MARK) {
             y += lineGap;
-            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Faded dot / tile = genome with BUSCO &lt; 80%: the loss may be an assembly gap</text>`);
+            svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Faded = BUSCO &lt; 80% (possible assembly gap)</text>`);
         }
         y += Math.round(20 * textScale);
     }
     if (TREE_SHOW_DOMAINS && !domRings.length) {
-        svgParts.push(`<text x="0" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">Domains: InterProScan annotation not available yet for the selected genes</text>`);
+        svgParts.push(`<text x="0" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">Domains: no InterProScan annotation for these genes yet</text>`);
         y += Math.round(20 * textScale);
     }
     if (domRings.length) {
-        svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">Domains (outer ring${domRings.length > 1 ? 's, inner to outer' : ''})</text>`);
-        domRings.forEach(dr => {
-            dr.legend.forEach(([name, col]) => {
-                y += lineGap;
-                svgParts.push(`<rect x="0" y="${y - rectH + 1}" width="${rectW}" height="${rectH}" rx="2" fill="${col}" />`);
-                svgParts.push(`<text x="${rectW + 6}" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">${dr.g}: ${name.length > 48 ? name.slice(0, 47) + '…' : name}</text>`);
-            });
-        });
+        svgParts.push(`<text x="0" y="${y}" font-size="${legTitleSz}" font-weight="700" fill="${legTitleCol}">Domains${domRings.length > 1 ? ` (rings: ${domRings.map(r => r.g).join(', ')})` : ''}</text>`);
+        const seenLeg = new Set();
+        domRings.forEach(dr => dr.legend.forEach(([name, col, kind]) => {
+            if (seenLeg.has(name)) return;
+            seenLeg.add(name);
+            y += lineGap;
+            const y0 = y - rectH + 1;
+            if (kind === 'coil') svgParts.push(`<rect x="0.5" y="${y0 + 0.5}" width="${rectW - 1}" height="${rectH - 1}" fill="none" stroke="${col}" stroke-width="1" stroke-dasharray="2 1.2" />`);
+            else if (kind === 'disorder') svgParts.push(`<rect x="0" y="${y0 + rectH * 0.35}" width="${rectW}" height="${rectH * 0.3}" fill="${col}" />`);
+            else svgParts.push(`<rect x="0" y="${y0}" width="${rectW}" height="${rectH}" rx="2" fill="${col}" />`);
+            svgParts.push(`<text x="${rectW + 6}" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">${name.length > 42 ? name.slice(0, 41) + '…' : name}</text>`);
+        }));
         y += Math.round(20 * textScale);
     }
     if (view.collapsed.size > 0) {
-        svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">&#9650; ${view.collapsed.size.toLocaleString()} wedges = clades (or runs of sister lineages) with no presence change</text>`);
+        svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">&#9650; wedge = collapsed clade with no presence change</text>`);
         y += Math.round(13 * textScale);
     }
-    svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Click a branch, wedge or clade name to zoom in</text>`);
     svgParts.push('</g>');
 
     svg.innerHTML = svgParts.join('');
