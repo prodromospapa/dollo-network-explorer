@@ -926,6 +926,35 @@ body.light-theme .cluster-badge > div { color:#334155 !important; }
 body.light-theme .cluster-badge strong { color:#0369a1 !important; }
 body.light-theme #tree-species-suggestions, body.light-theme #suggestions { color:#0f172a; }
 body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd5e1; color:#0f172a; }
+
+/* ---- Phones / narrow screens: stack the view above the side panel, page scrolls ---- */
+@media (max-width: 820px) {
+    body { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
+    #header { padding: 6px 10px; gap: 8px; }
+    #header h1 { font-size: 15px; width: 100%; }
+    .view-toggle, .dataset-toggle { flex-wrap: wrap; max-width: 100%; }
+    .view-btn { padding: 6px 10px; }
+    .search-box, .search-box input { width: 100% !important; }
+    .search-box { flex: 1 1 100%; }
+    .controls { margin-left: 0; gap: 8px 10px; width: 100%; }
+    .controls select, .controls button, .controls input[type="text"] { max-width: 100%; }
+    #main { flex: none; flex-direction: column; overflow: visible; }
+    #graph-wrapper { flex: none; width: 100%; height: 72vh; min-height: 360px; }
+    #sidebar { width: 100%; border-left: none; border-top: 1px solid #2a3050; overflow: visible; }
+    #partner-list { flex: none; max-height: 70vh; }
+    #tree-header { height: auto; min-height: 44px; flex-wrap: wrap; padding: 6px 10px; }
+    #tree-viewport { touch-action: none; }
+    #tree-svg { width: 100% !important; height: auto !important; max-height: none !important; }
+    #status-bar { flex-wrap: wrap; gap: 4px; padding: 4px 10px; }
+    #msa-modal { padding: 0; }
+    #msa-box { width: 100%; height: 100%; border-radius: 0; }
+    #msa-grid { grid-template-columns: 110px 1fr; }
+    #msa-subtitle { min-width: 0; }
+    #export-slide-modal > div, #edge-alignment-modal > div { width: 100% !important; max-width: 100% !important; height: 100% !important; max-height: 100% !important; border-radius: 0 !important; }
+    #domain-chooser { left: 8px !important; right: 8px; min-width: 0 !important; }
+    #tree-tooltip { max-width: calc(100vw - 24px); }
+    button, select { min-height: 28px; }
+}
 </style>
 </head>
 <body>
@@ -1465,7 +1494,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-1200';
+const DATA_VERSION = '20261212-1230';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -5529,9 +5558,19 @@ function renderCircularTree(scaleOptions = {}) {
     {
         const legW = Math.round(340 * textScale);
         if (ringScale < 1) svgParts[treeGroupIdx] = `<g transform="translate(${CX} ${CY}) scale(${ringScale.toFixed(4)}) translate(${-CX} ${-CY})">`;
-        svgParts[legGroupIdx] = `<g id="tree-coloring-legend" transform="translate(${35 - legW}, 45)">`;
-        svg.setAttribute('viewBox', `${-legW} 0 ${SIZE + legW} ${SIZE}`);
-        svg.setAttribute('width', SIZE + legW);
+        if (window.innerWidth <= 820) {
+            // phones: legend below the tree, so the tree gets the full width
+            const legH = 45 + y + 20;
+            svgParts[legGroupIdx] = `<g id="tree-coloring-legend" transform="translate(35, ${SIZE + 10}) scale(1.6)">`;
+            svg.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE + 10 + legH * 1.6}`);
+            svg.setAttribute('width', SIZE);
+            svg.setAttribute('height', Math.round(SIZE + 10 + legH * 1.6));
+        } else {
+            svg.setAttribute('height', SIZE);
+            svgParts[legGroupIdx] = `<g id="tree-coloring-legend" transform="translate(${35 - legW}, 45)">`;
+            svg.setAttribute('viewBox', `${-legW} 0 ${SIZE + legW} ${SIZE}`);
+            svg.setAttribute('width', SIZE + legW);
+        }
     }
     svg.innerHTML = svgParts.join('');
     setupTreeTooltips();
@@ -5576,6 +5615,7 @@ function setupTreeCladeInteractions() {
     let downX = 0, downY = 0;
     const target = e => e.target.closest && e.target.closest('[data-nid], .tree-clade-hit');
     svg.addEventListener('mousedown', e => { downX = e.clientX; downY = e.clientY; });
+    svg.addEventListener('touchstart', e => { downX = e.touches[0].clientX; downY = e.touches[0].clientY; }, { passive: true });
     svg.addEventListener('mouseover', e => {
         const el = target(e);
         if (!el || !TREE_IDX) return;
@@ -5595,8 +5635,20 @@ function setupTreeCladeInteractions() {
     svg.addEventListener('mouseout', e => {
         if (target(e)) tooltip.style.display = 'none';
     });
+    const touchOnly = window.matchMedia('(hover: none)').matches;
     svg.addEventListener('click', e => {
         const el = target(e);
+        if (touchOnly && !el && Math.hypot(e.clientX - downX, e.clientY - downY) <= 8) {
+            let g = e.target, t = null;
+            for (; g && g !== svg && !t; g = g.parentNode) t = g.querySelector && g.querySelector(':scope > title');
+            if (t) {
+                tooltip.innerHTML = t.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
+                tooltip.style.left = Math.max(8, Math.min(e.clientX + 10, window.innerWidth - 260)) + 'px';
+                tooltip.style.top = (e.clientY + 12) + 'px';
+                tooltip.style.display = 'block';
+            } else tooltip.style.display = 'none';
+            return;
+        }
         if (!el || !TREE_IDX) return;
         if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) return;
         tooltip.style.display = 'none';
@@ -5643,6 +5695,37 @@ function setupTreePanZoom() {
         isTreePanning = false;
         if (viewport) viewport.style.cursor = 'grab';
     });
+
+    // Touch: one finger pans, two fingers pinch-zoom (about the pinch centre)
+    let t0 = null;
+    const tpts = e => [...e.touches].map(t => [t.clientX, t.clientY]);
+    viewport.addEventListener('touchstart', e => {
+        if (e.target.closest('button, select, input')) return;
+        const p = tpts(e);
+        t0 = { p, x: treePanX, y: treePanY, s: treeZoomScale,
+               d: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 };
+    }, { passive: true });
+    viewport.addEventListener('touchmove', e => {
+        if (!t0) return;
+        const p = tpts(e);
+        if (p.length !== t0.p.length) { t0 = { p, x: treePanX, y: treePanY, s: treeZoomScale, d: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 }; return; }
+        e.preventDefault();
+        if (p.length === 1) {
+            treePanX = t0.x + p[0][0] - t0.p[0][0];
+            treePanY = t0.y + p[0][1] - t0.p[0][1];
+        } else {
+            const d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
+            const k = Math.max(0.5, Math.min(6.0, t0.s * d / Math.max(1, t0.d))) / t0.s;
+            const r = viewport.getBoundingClientRect();
+            const c0x = (t0.p[0][0] + t0.p[1][0]) / 2 - r.left - r.width / 2, c0y = (t0.p[0][1] + t0.p[1][1]) / 2 - r.top - r.height / 2;
+            const c1x = (p[0][0] + p[1][0]) / 2 - r.left - r.width / 2, c1y = (p[0][1] + p[1][1]) / 2 - r.top - r.height / 2;
+            treeZoomScale = t0.s * k;
+            treePanX = c1x - (c0x - t0.x) * k;
+            treePanY = c1y - (c0y - t0.y) * k;
+        }
+        applyTreeTransform();
+    }, { passive: false });
+    viewport.addEventListener('touchend', e => { if (!e.touches.length) t0 = null; else t0 = null; }, { passive: true });
 }
 
 function zoomTree(factor) {
