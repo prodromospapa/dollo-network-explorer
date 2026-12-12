@@ -1067,7 +1067,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
             </label>
-            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Outer ring per gene: each species' protein drawn to scale (line = length) with its Pfam domains as coloured boxes. Domains are those of the human protein (hmmsearch, domain E &le; 1e-3; overlapping hits keep the best). One protein per species: the best match to the gene's PANTHER family (among those passing the HMM filter, if on). Collapsed wedges show their most common architecture. Only genes with domain data (SCAPER, TTC5, CNOT11 so far).">
+            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Outer ring per gene: each species' protein drawn to scale (line = length) with its InterProScan features: domains (Pfam, SMART, CDD, PROSITE, merged by InterPro entry) in colour, coiled coils as dashed outlines, disordered regions as thin bars. One protein per species: its best match to the gene's PANTHER family. Collapsed wedges show their most common architecture.">
                 <input type="checkbox" id="tree-domains-toggle" onchange="toggleTreeDomains(this.checked)" style="cursor:pointer;">
                 Domains
             </label>
@@ -1463,7 +1463,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-0045';
+const DATA_VERSION = '20261212-0100';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4141,7 +4141,7 @@ function treeDomainData(gene) {
     // InterProScan features (all member databases, coils, disorder) when the gene has them,
     // else the Pfam hits of the human protein's domains
     const ipr = !!d.ipr_feats && d.p.some(r => r.length > 7 && r[7]);
-    if (!ipr && (!d.pfam || d.p.every(r => r.length < 7))) return null;
+    if (!ipr) return null;  // InterProScan only (Pfam-only ring removed)
     const key = hmmKey(gene);
     if (d._domKey === key) return d._dom;
     const nL = TREE_LAYOUT.n_leaves;
@@ -5358,6 +5358,10 @@ function renderCircularTree(scaleOptions = {}) {
             y += lineGap;
             svgParts.push(`<text x="0" y="${y}" font-size="${legSubSz}" fill="${legSubCol}">Faded dot / tile = genome with BUSCO &lt; 80%: the loss may be an assembly gap</text>`);
         }
+        y += Math.round(20 * textScale);
+    }
+    if (TREE_SHOW_DOMAINS && !domRings.length) {
+        svgParts.push(`<text x="0" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">Domains: InterProScan annotation not available yet for the selected genes</text>`);
         y += Math.round(20 * textScale);
     }
     if (domRings.length) {
