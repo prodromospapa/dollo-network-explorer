@@ -1463,7 +1463,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-0100';
+const DATA_VERSION = '20261212-0130';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4269,13 +4269,17 @@ function hmmKey(gene) {
 }
 
 function hmmTreePresence(gene) {
-    if (!HMM.on || !TREE_LAYOUT || (HMM.profile === 'none' && HMM.members === 'og')) return null;
+    if (!HMM.on || !TREE_LAYOUT) return null;
+    // No filter: the Orthologs dataset uses its own calls; Homologs uses the raw orthogroup
+    // (every member, no PANTHER step) plus the gene's orthologs, for genes with a scores file
+    if (HMM.profile === 'none' && HMM.members === 'og' && IS_ORTHO_DS) return null;
     const d = HMM.scores.get(gene);
     if (!d) { hmmEnsure(gene); return null; }
     let c = HMM.cache.get(hmmKey(gene));
     if (!c) {
         const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
         for (const row of d.p) if (row[0] >= 0 && hmmRowPasses(d, row)) pres[row[0]] = 1;
+        if (HMM.profile === 'none' && !IS_ORTHO_DS && d.ortho) for (const li of d.ortho) pres[li] = 1;
         // Orthologs dataset: the HMM filter narrows the dataset's ortholog calls
         if (IS_ORTHO_DS) { const base = treeDatasetPresence(gene); for (let i = 0; i < pres.length; i++) pres[i] &= base[i]; }
         HMM.cache.set(hmmKey(gene), c = { pres });
