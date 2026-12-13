@@ -1050,8 +1050,10 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
             <span id="tree-filters-wrap" style="position:relative; display:inline-flex; align-items:center; gap:6px;">
                 <button class="btn" id="tree-filters-btn" onclick="toggleTreeFiltersPanel(event)" title="Homolog (HMM) and genome-quality (BUSCO) filters for the species tree and the alignment viewer" style="padding:3px 10px; font-size:11px; font-weight:600;">Filters &#9662;</button>
                 <span id="tree-filter-summary" style="font-size:11px; color:#64748b;"></span>
-                <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:360px; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:12px 14px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">HMM filter</div>
+                <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:380px; max-height:80vh; overflow-y:auto; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
+                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">HMM filter</div>
+                    <div style="color:#64748b; margin-bottom:6px;">Which eggNOG proteins count as the gene. Off (None) by default.</div>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" title="A species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). None = every eggNOG member counts.">
                         Profile
                         <select id="tree-hmm-profile" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:2px 4px; font-size:11px;">
@@ -1072,35 +1074,48 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                         <div style="margin-top:4px; color:#94a3b8;">Example, SCAPER Homologs (E &le; 1e-3): none 1,293 species &middot; PANTHER 527 &middot; Pfam all 163 &middot; Pfam any 1,293.</div>
                     </div>
                     <div id="tree-hmm-status" style="color:#94a3b8; margin-top:4px;"></div>
-                    <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px; display:flex; align-items:center; gap:6px;">Genome quality (BUSCO, eukaryotes only)
+                    </div>
+                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">Genome quality (BUSCO)
                         <button type="button" onclick="const i=document.getElementById('tree-busco-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What do these options do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
-                    <div id="tree-busco-info" style="display:none; margin:0 0 6px; padding:6px 8px; background:#0b1222; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">
+                    <div style="color:#64748b; margin-bottom:6px;">Eukaryotes only; prokaryotes have no BUSCO score and are never affected.</div>
+                    <div id="tree-busco-info" style="display:none; margin:0 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">
                         BUSCO = how complete a genome's protein set is (share of ~255 near-universal eukaryote genes found). A low score means genes may be missing because of the assembly, not real loss.
                         <div style="margin-top:4px;"><b>Hide genomes below X%</b>: removes those species from the tree view (0 = off).</div>
                         <div style="margin-top:4px;"><b>...and &gt;15 points below phylum median</b>: only hide a species if it is also much worse than its relatives, so lineages that are low as a whole for real reasons (e.g. Microsporidia, Apicomplexa) stay.</div>
                         <div style="margin-top:4px;"><b>Fade genomes with BUSCO &lt; 80%</b>: hides nothing; their tiles and terminal losses are drawn faint as "possible assembly gap".</div>
                         <div style="margin-top:4px;"><b>Also filter network &amp; modules</b>: switches to a separate build where 77 poor genomes are left out of the network, co-loss scores and modules (page reloads).</div>
                     </div>
-                    <label id="tree-busco-wrap" style="display:flex; align-items:center; gap:6px;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix). Species without a BUSCO score (all prokaryotes) are always kept.">
-                        Hide genomes below
-                        <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value)" style="width:50px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">%
+                    <div style="font-weight:600; color:#93c5fd; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; margin:8px 0 3px;">Tree view</div>
+                    <label id="tree-busco-wrap" style="display:flex; align-items:center; gap:6px;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix).">
+                        Hide genomes with BUSCO below
+                        <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value); syncBuscoRel()" style="width:50px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">%
                         <span style="color:#64748b;">(0 = off)</span>
                     </label>
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
+                    <label id="tree-busco-rel-wrap" style="display:flex; align-items:center; gap:6px; cursor:pointer; margin:3px 0 0 18px;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
                         <input type="checkbox" id="tree-busco-rel" checked onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
-                        ...and &gt;15 points below its phylum median
+                        only if also &gt;15 points below its phylum median
                     </label>
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Draw the gene tiles and terminal-branch losses of genomes with BUSCO below 80% faded, so you can see which absences may be assembly gaps. Nothing is hidden.">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:5px;" title="Draw the gene tiles and terminal-branch losses of genomes with BUSCO below 80% faded, so you can see which absences may be assembly gaps. Nothing is hidden.">
                         <input type="checkbox" id="tree-busco-mark" checked onchange="setTreeBuscoMark(this.checked)" style="cursor:pointer;">
-                        Fade genomes with BUSCO &lt; 80% (losses there may be assembly gaps)
+                        Fade genomes below 80% (display only, hides nothing)
                     </label>
-                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:4px;" title="Switch to the BUSCO-filtered build of this dataset: eukaryotes with BUSCO below 80% and more than 15 points below their phylum median (77 species) lose their own terminal-branch losses and are left out of the presence scores, so network partners, co-loss scores and Leiden modules change too. Reloads the page.">
+                    <div style="font-weight:600; color:#93c5fd; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; margin:8px 0 3px;">Network &amp; modules</div>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="Switch to the BUSCO-filtered build of this dataset: eukaryotes with BUSCO below 80% and more than 15 points below their phylum median (77 species) lose their own terminal-branch losses and are left out of the presence scores, so network partners, co-loss scores and Leiden modules change too. Reloads the page.">
                         <input type="checkbox" id="tree-busco-dataset" onchange="setDatasetBusco(this.checked)" style="cursor:pointer;">
-                        Also filter network &amp; modules (BUSCO-filtered build, reloads)
+                        Use the BUSCO-filtered build (77 poor genomes left out; reloads)
                     </label>
                     <div id="tree-busco-count" style="color:#94a3b8; margin-top:4px;"></div>
-                    <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
+                    </div>
+                    <script>
+                    function syncBuscoRel() {
+                        const on = (parseFloat(document.getElementById('tree-busco-min').value) || 0) > 0;
+                        const w = document.getElementById('tree-busco-rel-wrap');
+                        w.style.opacity = on ? '1' : '0.4';
+                        document.getElementById('tree-busco-rel').disabled = !on;
+                    }
+                    syncBuscoRel();
+                    </script>
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                         <span style="color:#64748b;">Data menu, Homologs | Orthologs and the BUSCO build set the network and modules.</span>
                         <button class="btn" onclick="resetTreeFilters()" style="padding:2px 8px; font-size:11px; white-space:nowrap;">Reset to defaults</button>
@@ -1513,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1800';
+const DATA_VERSION = '20261213-1810';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4600,6 +4615,7 @@ function resetTreeFilters() {
     if (TREE_BUSCO_MARGIN < 0) setTreeBuscoRelative(true);
     document.getElementById('tree-busco-rel').checked = true;
     setTreeBuscoMin(Number(DATA.busco_min) || 0);
+    if (typeof syncBuscoRel === 'function') syncBuscoRel();
     setHmmFilter();
 }
 window.resetTreeFilters = resetTreeFilters;
