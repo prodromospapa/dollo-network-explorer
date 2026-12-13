@@ -1069,7 +1069,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                     <div id="tree-hmm-domains" style="display:none; margin-top:6px;"></div>
                     <div id="tree-hmm-info" style="display:none; margin-top:6px; padding:6px 8px; background:#0b1222; border:1px solid #23304d; border-radius:6px; color:#cbd5e1;">
                         <div><b>PANTHER family</b>: one HMM of the whole protein family (no per-domain models). Keeps species with a protein that looks like the gene along most of its length; proteins that only share one domain (e.g. a zinc finger) drop out.</div>
-                        <div style="margin-top:4px;"><b>Domains (you choose)</b>: tick the human protein's domains (Pfam / InterPro, N- to C-terminal, as in Choose…) that a protein must carry, each with E &le; the threshold. A protein needs every ticked domain; nothing ticked = no filter for that gene.</div>
+                        <div style="margin-top:4px;"><b>Domains (you choose)</b>: tick the human protein's domains (Pfam / InterPro, N- to C-terminal, as in Choose…) that a protein must carry; each has its own E threshold (starts at the shared one). A protein needs every ticked domain; nothing ticked = no filter for that gene.</div>
                         <div style="margin-top:4px; color:#94a3b8;">Example, SCAPER Homologs (E &le; 1e-3): none 1,293 species &middot; PANTHER 527.</div>
                     </div>
                     <div id="tree-hmm-status" style="color:#94a3b8; margin-top:4px;"></div>
@@ -1527,7 +1527,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-2000';
+const DATA_VERSION = '20261213-2010';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4461,7 +4461,7 @@ function treeNodeLabel(node) {
 // dataset's own presence calls. Genes without a scores file always keep the dataset calls.
 const HMM_BASE_URL = 'hmm_scores_eggnog/';
 // on = use the scores (always, set in the Filters panel); profile 'none' (default) = every eggNOG member counts
-const HMM = { on: true, members: 'og', profile: 'none', evalue: 1e-3, pick: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
+const HMM = { on: true, members: 'og', profile: 'none', evalue: 1e-3, pick: new Map(), pickE: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
 
 // Load a tree / alignment gene's scores in the background, then redraw with them
 function hmmEnsure(gene) {
@@ -4485,6 +4485,7 @@ async function hmmLoad(gene) {
         const d = await r.json();
         HMM.scores.set(gene, d);
         if (HMM.pick.has(gene)) d._pick = HMM.pick.get(gene);
+        if (HMM.pickE.has(gene)) d._pickE = HMM.pickE.get(gene);
         return d;
     } catch (e) {
         HMM.missing.add(gene);
@@ -4537,10 +4538,17 @@ function hmmRowHasPicked(d, row) {
     if (!pick || !pick.size) return true;
     const ch = hmmGeneDomainChoices(d);
     const ipr = !!d.ipr_feats;
-    const have = new Set();
-    if (ipr) (row[7] || []).forEach(([fi, , , ev]) => { if (ev === undefined || ev === null || ev <= HMM.evalue) have.add(d.ipr_feats[fi][0]); });
-    else (row[6] || []).forEach(([k, , , ev]) => { if (ev !== null && ev <= HMM.evalue) have.add((d.pfam_clan || d.pfam)[k]); });
-    for (const c of ch) if (pick.has(c.name) && ![...c.accepts].some(n => have.has(n))) return false;
+    // best (lowest) E per signature name on this protein; null = signature without an E-value
+    const bestE = new Map();
+    const note = (n, ev) => { const e = ev === undefined ? null : ev; if (!bestE.has(n) || (e !== null && (bestE.get(n) === null || e < bestE.get(n)))) bestE.set(n, e); };
+    if (ipr) (row[7] || []).forEach(([fi, , , ev]) => note(d.ipr_feats[fi][0], ev));
+    else (row[6] || []).forEach(([k, , , ev]) => note((d.pfam_clan || d.pfam)[k], ev));
+    const eOf = d._pickE || new Map();
+    for (const c of ch) {
+        if (!pick.has(c.name)) continue;
+        const thr = eOf.has(c.name) ? eOf.get(c.name) : HMM.evalue;
+        if (![...c.accepts].some(n => bestE.has(n) && (bestE.get(n) === null || bestE.get(n) <= thr))) return false;
+    }
     return true;
 }
 function renderHmmDomainPicker() {
@@ -4552,11 +4560,22 @@ function renderHmmDomainPicker() {
     if (!genes.length) { box.innerHTML = '<span style="color:#64748b;">Add a gene to the tree to choose its domains.</span>'; return; }
     box.innerHTML = genes.map(g => {
         const d = HMM.scores.get(g), ch = hmmGeneDomainChoices(d), pick = HMM.pick.get(g) || new Set();
-        const items = ch.length ? ch.map(c => `<label style="display:flex; align-items:center; gap:5px; cursor:pointer;" title="Counts as present: ${treeEscapeHtml([...c.accepts].join(', '))} (human ${c.lo}-${c.hi})"><input type="checkbox" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}"${pick.has(c.name) ? ' checked' : ''} onchange="setHmmDomainPick(this.dataset.g, this.dataset.n, this.checked)"> ${treeEscapeHtml(c.name)} <span style="color:#64748b;">${c.lo}-${c.hi}</span></label>`).join('')
+        const items = ch.length ? ch.map(c => `<label style="display:flex; align-items:center; gap:5px; cursor:pointer;" title="Counts as present: ${treeEscapeHtml([...c.accepts].join(', '))} (human ${c.lo}-${c.hi})"><input type="checkbox" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}"${pick.has(c.name) ? ' checked' : ''} onchange="setHmmDomainPick(this.dataset.g, this.dataset.n, this.checked)"> <span style="flex:1;">${treeEscapeHtml(c.name)} <span style="color:#64748b;">${c.lo}-${c.hi}</span></span>` +
+            `E &le; <input type="text" spellcheck="false" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}" value="${(HMM.pickE.get(g) && HMM.pickE.get(g).has(c.name)) ? HMM.pickE.get(g).get(c.name) : HMM.evalue}"${pick.has(c.name) ? '' : ' disabled'} onclick="event.preventDefault(); event.stopPropagation();" onchange="setHmmDomainE(this.dataset.g, this.dataset.n, this.value)" style="width:48px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 3px; border-radius:4px; font-size:10.5px;"></label>`).join('')
             : '<span style="color:#64748b;">no domain annotation for the human protein</span>';
         return `<div style="margin-top:4px;"><b>${treeEscapeHtml(g)}</b> <span style="color:#64748b;">must carry:</span>${items}</div>`;
     }).join('');
 }
+function setHmmDomainE(g, n, v) {
+    const x = Number(v);
+    const m = HMM.pickE.get(g) || new Map();
+    if (Number.isFinite(x) && x > 0) m.set(n, x); else m.delete(n);
+    HMM.pickE.set(g, m);
+    const d = HMM.scores.get(g);
+    if (d) d._pickE = m;
+    hmmRefresh();
+}
+window.setHmmDomainE = setHmmDomainE;
 function setHmmDomainPick(g, n, on) {
     const s = HMM.pick.get(g) || new Set();
     if (on) s.add(n); else s.delete(n);
@@ -4568,7 +4587,8 @@ function setHmmDomainPick(g, n, on) {
 window.setHmmDomainPick = setHmmDomainPick;
 
 function hmmKey(gene) {
-    const pk = HMM.profile === 'pfam_pick' ? [...(HMM.pick.get(gene) || [])].sort().join(',') : '';
+    const pE = HMM.pickE.get(gene);
+    const pk = HMM.profile === 'pfam_pick' ? [...(HMM.pick.get(gene) || [])].sort().map(n => n + (pE && pE.has(n) ? '@' + pE.get(n) : '')).join(',') : '';
     return `${gene}|${pk}|${HMM.members}|${HMM.profile}|${HMM.evalue}|${TREE_BUSCO_MIN}|${TREE_BUSCO_MARGIN}`;
 }
 
