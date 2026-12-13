@@ -1501,7 +1501,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1650';
+const DATA_VERSION = '20261213-1700';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -5278,43 +5278,57 @@ function renderCircularTree(scaleOptions = {}) {
             // Spread markers of different genes along the branch so they don't overlap
             const frac = Math.max(0.15, Math.min(0.85, 0.5 + (gI - (TREE_SELECTED_GENES.length - 1) / 2) * 0.12));
             lossesInView[gName] = 0;
+            // Losses that land on the same drawn branch / node (e.g. several lineages inside one
+            // collapsed wedge, or hidden by a filter) are merged into one marker with a count
+            const spots = new Map();
             ev.losses.forEach(lossId => {
                 const node = byId[lossId];
                 if (!node) return;
-                // Merged unary nodes put their marker on the branch that absorbed them
-                let nid = view.drawId[lossId];
-                let x, y, where = `on branch to ${treeNodeLabel(node)}`, hiddenLin = false;
+                let nid = view.drawId[lossId], hiddenLin = false;
                 if (nid < 0) {
                     // The lost lineage is not drawn (pruned by "only species with a selected gene" /
                     // BUSCO hiding, or inside a collapsed wedge): mark the nearest node that is itself
-                    // drawn (not a merged pass-through, whose branch belongs to another lineage),
-                    // as a dashed ring at that node, not on a branch of a lineage that kept the gene
+                    // drawn (not a merged pass-through, whose branch belongs to another lineage)
                     let a = node.p;
                     while (a !== null && a !== undefined && view.drawId[a] !== a) a = byId[a].p;
                     if (a === null || a === undefined) return;
                     nid = a;
-                    [x, y] = pt(view.nodeR[a], view.nodeA[a]);
-                    where = `in a lineage not drawn in this view (${treeNodeLabel(node)}), below ${treeNodeLabel(byId[a])}`;
                     hiddenLin = true;
                 }
-                if (x === undefined && nid === view.rootId) return;
+                if (!hiddenLin && nid === view.rootId) return;
                 lossesInView[gName]++;
-                if (x === undefined) {
-                    const rP = view.nodeR[view.parent[nid]], rC = view.nodeR[nid];
-                    const k = markStack[gName + ':' + nid] = (markStack[gName + ':' + nid] || 0) + 1;
-                    [x, y] = pt(rP + (rC - rP) * Math.min(0.95, frac + (k - 1) * 0.12), view.nodeA[nid]);
-                }
-                const d = markR, col = geneCol;
-                // Terminal loss in a low-BUSCO genome: faded, may be an assembly gap
                 const pP = ev.probs ? ev.probs.get(lossId) : null;
                 const lowB = !ev.probs && node.leaf && buscoLow(node.sp);
-                const note = pP !== null && pP !== undefined ? `, P = ${pP.toFixed(2)} (gain/loss model with BUSCO-aware absences)`
-                    : lowB ? ` (BUSCO ${buscoOf(node.sp)[0]}%: may be an assembly gap)` : '';
-                const op = pP ? Math.max(0.3, (pP - 0.5) * 2) : (lowB ? 0.35 : 1);
-                svgParts.push(`<g class="tree-loss-mark"${op < 1 ? ` opacity="${op.toFixed(2)}"` : ''}><title>${gName} lost ${where}${note}</title>` +
+                const key = nid + (hiddenLin ? 'h' : 'b');
+                if (!spots.has(key)) spots.set(key, { nid, hiddenLin, items: [] });
+                spots.get(key).items.push({ node, pP, lowB });
+            });
+            spots.forEach(({ nid, hiddenLin, items }) => {
+                let x, y;
+                if (hiddenLin) [x, y] = pt(view.nodeR[nid], view.nodeA[nid]);
+                else {
+                    const rP = view.nodeR[view.parent[nid]], rC = view.nodeR[nid];
+                    [x, y] = pt(rP + (rC - rP) * frac, view.nodeA[nid]);
+                }
+                const n = items.length, col = geneCol;
+                const desc = it => treeNodeLabel(it.node) + (it.pP !== null && it.pP !== undefined ? ` (P = ${it.pP.toFixed(2)})`
+                    : it.lowB ? ` (BUSCO ${buscoOf(it.node.sp)[0]}%: may be an assembly gap)` : '');
+                const grp = view.groups.get(nid);
+                const place = hiddenLin ? `below ${treeNodeLabel(byId[nid])}, in lineages not drawn in this view`
+                    : grp ? `in a collapsed wedge of ${grp.members.length} sister clades under ${treeNodeLabel(byId[grp.parent])}`
+                    : `on the branch to ${treeNodeLabel(byId[nid])}`;
+                const tip = n === 1
+                    ? `${gName} lost ${hiddenLin ? `in ${desc(items[0])}, ${place}` : `${place}${items[0].pP != null ? ` (P = ${items[0].pP.toFixed(2)})` : items[0].lowB ? ` (BUSCO ${buscoOf(items[0].node.sp)[0]}%: may be an assembly gap)` : ''}`}`
+                    : `${gName}: ${n} losses ${place}:\n` + items.slice(0, 25).map(it => ' • ' + desc(it)).join('\n') + (n > 25 ? `\n … and ${n - 25} more` : '');
+                const ops = items.map(it => it.pP ? Math.max(0.3, (it.pP - 0.5) * 2) : (it.lowB ? 0.35 : 1));
+                const op = Math.max(...ops);
+                const r = markR * (n > 1 ? 1.25 + Math.min(0.9, Math.log10(n) * 0.6) : 1.1);
+                let g = `<g class="tree-loss-mark"${op < 1 ? ` opacity="${op.toFixed(2)}"` : ''}><title>${tip}</title>` +
                     (hiddenLin
-                        ? `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d * 1.1)}" fill="${outline}" fill-opacity="0.6" stroke="${col}" stroke-width="1.6" stroke-dasharray="2 1.5" /></g>`
-                        : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d * 1.1)}" fill="${col}" stroke="${outline}" stroke-width="1.2" /></g>`));
+                        ? `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${outline}" fill-opacity="0.6" stroke="${col}" stroke-width="1.6" stroke-dasharray="2 1.5" />`
+                        : `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${col}" stroke="${outline}" stroke-width="1.2" />`);
+                if (n > 1) g += `<text x="${f(x)}" y="${f(y)}" font-size="${f(r * 1.15)}" font-weight="700" fill="${hiddenLin ? col : '#ffffff'}" text-anchor="middle" dominant-baseline="central" pointer-events="none">${n}</text>`;
+                svgParts.push(g + '</g>');
             });
             // Probabilistic model: absent species where the gene is probably present but was missed
             (ev.missed || []).forEach(([leafId, p]) => {
