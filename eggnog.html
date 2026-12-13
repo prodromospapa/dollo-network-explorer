@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1830';
+const DATA_VERSION = '20261213-1840';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4894,8 +4894,9 @@ function updateTreeFocusBar() {
         return;
     }
     const n = TREE_IDX.byId[fid];
+    const ft = TREE_FOUND_TAXON && TREE_FOUND_TAXON.nid === fid ? TREE_FOUND_TAXON : null;
     document.getElementById('tree-focus-label').textContent =
-        `Zoomed: ${treeCladeName(n)} (${(TREE_VIEW ? TREE_VIEW.shownN(n) : n.l1 - n.l0 + 1).toLocaleString()} species)`;
+        `Zoomed: ${ft ? `${ft.name} (${treeLevelLabel(ft.level)})` : treeCladeName(n)} (${(TREE_VIEW ? TREE_VIEW.shownN(n) : n.l1 - n.l0 + 1).toLocaleString()} species)`;
     bar.style.display = 'inline-flex';
 }
 
@@ -5493,6 +5494,26 @@ function renderCircularTree(scaleOptions = {}) {
         svgParts.push(`<text ${hit} x="${t.x}" y="${t.y}" transform="rotate(${t.rot}, ${t.x}, ${t.y})" font-size="${fontSize}" font-weight="700" fill="${block.color}" text-anchor="${t.anchor}" dominant-baseline="middle">${block.clade}</text>`);
     });
 
+    // 4a. Searched taxon: a bright band on the rim over its species (an MRCA zoom can hold others)
+    if (TREE_FOUND_TAXON) {
+        const tax = TREE_LAYOUT.leaf_taxonomies, ft = TREE_FOUND_TAXON;
+        const fr = TREE_IDX.byId[view.rootId];
+        const hl = isDark ? '#fde047' : '#ca8a04';
+        let run = null, nHit = 0;
+        const flush = () => {
+            if (!run) return;
+            svgParts.push(`<path d="${arcPath(R_CLADE_ARC + 30, view.leafA0[run[0]], view.leafA1[run[1]])}" fill="none" stroke="${hl}" stroke-width="${(arcStroke * 1.2).toFixed(1)}" stroke-linecap="butt" pointer-events="none" />`);
+            run = null;
+        };
+        for (let i = fr.l0; i <= fr.l1; i++) {
+            if (view.keep && !view.keep[i]) continue;
+            if (tax[i] && tax[i][ft.level] === ft.name) { nHit++; if (run) run[1] = i; else run = [i, i]; }
+            else flush();
+        }
+        flush();
+        if (!nHit && !ft.warned && (ft.warned = true)) setTimeout(() => showTreeToast(`${ft.name}: no species shown in this view (check "Only species with a selected gene" / BUSCO hiding)`), 0);
+    }
+
     // 4b. Searched species: lineage, tip ring and name
     if (TREE_FIND_LEAF !== null) {
         const leafId = TREE_IDX.leafNode[TREE_FIND_LEAF];
@@ -5869,6 +5890,7 @@ function setupTreeSearch() {
 // ---- Species search: find a species on the tree and highlight its lineage ----
 let TREE_FIND_LEAF = null;      // leaf index of the searched species
 let TREE_SPECIES_SCOPE = 'all';
+let TREE_FOUND_TAXON = null;  // { name, level, nid } picked in the search: highlighted on the rim
 let TREE_TAXA_INDEX = null;     // [{ name, lname, level, n, l0, l1 }] every named taxon above species
 function buildTreeTaxaIndex() {
     const tax = TREE_LAYOUT.leaf_taxonomies || [];
@@ -5908,6 +5930,7 @@ function findTreeTaxon(e) {
     document.getElementById('tree-species-suggestions').style.display = 'none';
     document.getElementById('tree-species-clear').style.display = 'block';
     const nid = treeMrca(e.l0, e.l1);
+    TREE_FOUND_TAXON = { name: e.name, level: e.level, nid };
     TREE_FOCUS_STACK = [];
     if (nid !== TREE_IDX.rootId) focusTreeClade(nid);
     else { resetTreeZoom(); renderCircularTree(); }
@@ -6020,6 +6043,7 @@ function pickTreeSearchOpt(o) {
 }
 function findTreeSpecies(i) {
     if (!TREE_LAYOUT || !(i >= 0 && i < TREE_LAYOUT.n_leaves)) return;
+    TREE_FOUND_TAXON = null;
     TREE_FIND_LEAF = i;
     const input = document.getElementById('tree-species-input');
     if (input) { input.value = treeSpeciesName(i); input.blur(); }
@@ -6032,6 +6056,7 @@ function findTreeSpecies(i) {
 
 function clearTreeSpeciesFind() {
     TREE_FIND_LEAF = null;
+    TREE_FOUND_TAXON = null;
     const input = document.getElementById('tree-species-input');
     if (input) input.value = '';
     document.getElementById('tree-species-suggestions').style.display = 'none';
