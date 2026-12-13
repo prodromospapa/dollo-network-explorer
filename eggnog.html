@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1840';
+const DATA_VERSION = '20261213-1850';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -5500,9 +5500,16 @@ function renderCircularTree(scaleOptions = {}) {
         const fr = TREE_IDX.byId[view.rootId];
         const hl = isDark ? '#fde047' : '#ca8a04';
         let run = null, nHit = 0;
+        svgParts.push('<g id="tree-taxon-mark" pointer-events="none">');
         const flush = () => {
             if (!run) return;
-            svgParts.push(`<path d="${arcPath(R_CLADE_ARC + 30, view.leafA0[run[0]], view.leafA1[run[1]])}" fill="none" stroke="${hl}" stroke-width="${(arcStroke * 1.2).toFixed(1)}" stroke-linecap="butt" pointer-events="none" />`);
+            const a0 = view.leafA0[run[0]], a1 = view.leafA1[run[1]];
+            // from the drawn node where the clade starts out to the rim
+            let nid = treeMrca(run[0], run[1]);
+            while (nid !== view.rootId && view.drawId[nid] !== nid && TREE_IDX.byId[nid].p != null) nid = TREE_IDX.byId[nid].p;
+            const rIn = Math.max(R_ROOT, (view.nodeR[nid] || R_ROOT) - 4);
+            svgParts.push(`<path d="${sectorPath(rIn, R_CLADE_ARC + 34, a0, a1)}" fill="${hl}" fill-opacity="0.10" stroke="${hl}" stroke-width="1.6" stroke-dasharray="5 3" />`);
+            svgParts.push(`<path d="${arcPath(R_CLADE_ARC + 30, a0, a1)}" fill="none" stroke="${hl}" stroke-width="${(arcStroke * 1.2).toFixed(1)}" stroke-linecap="butt" />`);
             run = null;
         };
         for (let i = fr.l0; i <= fr.l1; i++) {
@@ -5511,6 +5518,7 @@ function renderCircularTree(scaleOptions = {}) {
             else flush();
         }
         flush();
+        svgParts.push('</g>');
         if (!nHit && !ft.warned && (ft.warned = true)) setTimeout(() => showTreeToast(`${ft.name}: no species shown in this view (check "Only species with a selected gene" / BUSCO hiding)`), 0);
     }
 
@@ -5903,8 +5911,8 @@ function buildTreeTaxaIndex() {
             if (!v || v === 'Unclassified') return;
             const k = lv + '\u0001' + v;
             const e = m.get(k);
-            if (e) { e.n++; if (i < e.l0) e.l0 = i; if (i > e.l1) e.l1 = i; }
-            else m.set(k, { name: v, lname: v.toLowerCase(), level: lv, n: 1, l0: i, l1: i });
+            if (e) { e.n++; e.leaves.push(i); if (i < e.l0) e.l0 = i; if (i > e.l1) e.l1 = i; }
+            else m.set(k, { name: v, lname: v.toLowerCase(), level: lv, n: 1, l0: i, l1: i, leaves: [i] });
         });
     });
     TREE_TAXA_INDEX = [...m.values()];
@@ -5914,7 +5922,16 @@ function searchTreeTaxa(q) {
     if (!q || !TREE_LAYOUT || TREE_SPECIES_SCOPE !== 'all') return [];
     if (!TREE_TAXA_INDEX) buildTreeTaxaIndex();
     const tiers = [[], [], []];
+    const v = TREE_VIEW, fr = v && TREE_IDX ? TREE_IDX.byId[v.rootId] : null;
+    const shownIn = e => {
+        let c = 0;
+        for (const i of e.leaves) if ((!fr || (fr.l0 <= i && i <= fr.l1)) && (!v || !v.keep || v.keep[i])) c++;
+        return c;
+    };
     for (const e of TREE_TAXA_INDEX) {
+        if (!e.lname.includes(q)) continue;
+        e.shown = shownIn(e);
+        if (!e.shown) continue;
         if (e.lname === q || e.lname.startsWith(q)) tiers[e.lname === q ? 0 : 1].push(e);
         else if (e.lname.includes(q)) tiers[2].push(e);
     }
@@ -5929,11 +5946,25 @@ function findTreeTaxon(e) {
     if (input) { input.value = e.name; input.blur(); }
     document.getElementById('tree-species-suggestions').style.display = 'none';
     document.getElementById('tree-species-clear').style.display = 'block';
-    const nid = treeMrca(e.l0, e.l1);
-    TREE_FOUND_TAXON = { name: e.name, level: e.level, nid };
-    TREE_FOCUS_STACK = [];
-    if (nid !== TREE_IDX.rootId) focusTreeClade(nid);
-    else { resetTreeZoom(); renderCircularTree(); }
+    TREE_FOUND_TAXON = { name: e.name, level: e.level, nid: -1 };
+    renderCircularTree();
+    centerTreeOnFoundTaxon();
+}
+// Pan / zoom (no re-rooting) so the marked clade fills about half the viewport
+function centerTreeOnFoundTaxon() {
+    const mark = document.getElementById('tree-taxon-mark');
+    const viewport = document.getElementById('tree-viewport');
+    if (!mark || !viewport) return;
+    treeZoomScale = 1; treePanX = 0; treePanY = 0;
+    applyTreeTransform();
+    const m = mark.getBoundingClientRect(), v = viewport.getBoundingClientRect();
+    if (!m.width || !m.height) return;
+    treeZoomScale = Math.max(1, Math.min(TREE_FIND_ZOOM * 2, 0.6 * Math.min(v.width / m.width, v.height / m.height)));
+    applyTreeTransform();
+    const m2 = mark.getBoundingClientRect();
+    treePanX = (v.left + v.width / 2) - (m2.left + m2.width / 2);
+    treePanY = (v.top + v.height / 2) - (m2.top + m2.height / 2);
+    applyTreeTransform();
 }
 let TREE_SPECIES_INDEX = null;  // [{ i, name, sp }] lowercased, built on first search
 let treeSpeciesSugIdx = -1;
@@ -5990,7 +6021,7 @@ function renderTreeSpeciesSuggestions() {
     const taxHtml = taxa.map((e, k) =>
         `<div class="tree-species-opt${k === 0 ? ' active' : ''}" data-taxon="${k}">` +
         `<span class="tree-species-opt-name">${treeEscapeHtml(e.name)}</span>` +
-        `<span class="tree-species-opt-ctx">${treeLevelLabel(e.level)} · ${e.n.toLocaleString()} species</span></div>`).join('');
+        `<span class="tree-species-opt-ctx">${treeLevelLabel(e.level)} · ${e.shown.toLocaleString()} species</span></div>`).join('');
     box.innerHTML = taxHtml + (hits.length
         ? hits.slice(0, MAX).map((i, k) =>
             `<div class="tree-species-opt${k === 0 && !taxa.length ? ' active' : ''}" data-leaf="${i}">` +
