@@ -1407,7 +1407,7 @@ const DATASET = (new URLSearchParams(location.search).get('dataset') === 'orthol
 window.CURRENT_DATASET = DATASET;
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 // Bumped when the data files change, so browsers do not reuse stale copies
-const DATA_VERSION = '20261115-tcs-curated';
+const DATA_VERSION = '20261213-1720';
 
 const DATA = await (await fetch('data' + DATASET_SUFFIX + '.json')).json();
 
@@ -4181,8 +4181,18 @@ function computeTreeView(prefixSums) {
     const rootId = treeFocusId();
 
     // Under the union filter a single gene is present everywhere, so nothing would vary
-    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0 && !(keep && prefixSums.length === 1);
+    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0;
+    // Loss nodes of the selected genes: a clade with a loss strictly inside it is not collapsed
+    // (with "only species with a selected gene" the lost lineages are hidden, so presence alone
+    // looks uniform everywhere)
+    const lossIn = [];
+    if (canCollapse && typeof getTreeGeneEvents === 'function') {
+        try { TREE_SELECTED_GENES.forEach(g => (getTreeGeneEvents(g).losses || []).forEach(id => { const x = byId[id]; if (x) lossIn.push([x.l0, x.l1, id]); })); } catch (e) { /* events not loaded */ }
+    }
+    // strictly inside = a smaller leaf range within the clade (a loss on the clade's own branch is fine)
+    const hasLossInside = n => lossIn.some(([l0, l1]) => n.l0 <= l0 && l1 <= n.l1 && (l1 - l0) < (n.l1 - n.l0));
     const isUniform = n => {
+        if (lossIn.length && hasLossInside(n)) return false;
         const size = shownN(n);
         for (const ps of prefixSums) {
             const c = ps[n.l1 + 1] - ps[n.l0];
@@ -7527,11 +7537,45 @@ window.setDatasetBusco = setDatasetBusco;
 // The page reloads on a switch; the network gene, the tree genes and the view ride along in
 // sessionStorage. Genes the new dataset does not have are listed in a notice, not dropped silently.
 const CARRY_KEY = 'dne_carry';
+// Option controls (checkboxes, selects, sliders, filter fields) ride along by element id;
+// the dataset choice itself and free-text search boxes do not
+const CARRY_SKIP = new Set(['dataset-select', 'search', 'sidebar-search', 'tree-species-input', 'tree-sidebar-add-input', 'tree-busco-dataset']);
+function collectCarryOpts() {
+    const o = { controls: [] };
+    document.querySelectorAll('#header input[id], #header select[id], #tree-panel input[id], #tree-panel select[id]').forEach(el => {
+        if (CARRY_SKIP.has(el.id) || el.type === 'text' && !/evalue|busco/.test(el.id)) return;
+        o.controls.push([el.id, el.type === 'checkbox' ? el.checked : el.value]);
+    });
+    try { o.domHidden = [...TREE_DOMAIN_HIDDEN]; o.domHuman = TREE_DOMAIN_HUMAN_ONLY; } catch (e) { /* page without domain rings */ }
+    try { o.lossModel = TREE_LOSS_MODEL; } catch (e) { /* not on this page */ }
+    return o;
+}
+function applyCarryOpts(o) {
+    if (!o) return;
+    (o.controls || []).forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (el.type === 'checkbox') { if (el.checked === v) return; el.checked = v; }
+        else {
+            if (el.value === v) return;
+            if (el.tagName === 'SELECT' && ![...el.options].some(op => op.value === v)) return;
+            el.disabled = false;
+            el.value = v;
+            if (el.type === 'range') el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { /* handler needs data not loaded here */ }
+    });
+    try {
+        if (o.domHidden) { TREE_DOMAIN_HIDDEN.clear(); o.domHidden.forEach(k => TREE_DOMAIN_HIDDEN.add(k)); }
+        if (o.domHuman !== undefined) TREE_DOMAIN_HUMAN_ONLY = o.domHuman;
+    } catch (e) { /* page without domain rings */ }
+    try { if (TREE_LAYOUT) renderCircularTree(); } catch (e) { /* tree not loaded */ }
+}
 function saveCarry() {
     try {
         sessionStorage.setItem(CARRY_KEY, JSON.stringify({
             from: DATASET, view: currentMode, gene: selectedGene, tree: TREE_SELECTED_GENES.slice(),
-            sidebar: CURRENT_SIDEBAR_TAB,
+            sidebar: CURRENT_SIDEBAR_TAB, opts: collectCarryOpts(),
         }));
     } catch (e) { /* storage blocked: switch without carrying */ }
 }
@@ -7627,6 +7671,7 @@ async function restoreCarry() {
                 selectGene(c.gene);
             } else miss(c.gene);
         }
+        applyCarryOpts(c.opts);
     } finally {
         showCarryLoading(null);
     }

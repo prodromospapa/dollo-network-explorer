@@ -1073,7 +1073,15 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                     </div>
                     <div id="tree-hmm-status" style="color:#94a3b8; margin-top:4px;"></div>
                     <div style="border-top:1px solid #23304d; margin:10px 0;"></div>
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px;">Genome quality (BUSCO, eukaryotes only)</div>
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:6px; display:flex; align-items:center; gap:6px;">Genome quality (BUSCO, eukaryotes only)
+                        <button type="button" onclick="const i=document.getElementById('tree-busco-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What do these options do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
+                    <div id="tree-busco-info" style="display:none; margin:0 0 6px; padding:6px 8px; background:#0b1222; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">
+                        BUSCO = how complete a genome's protein set is (share of ~255 near-universal eukaryote genes found). A low score means genes may be missing because of the assembly, not real loss.
+                        <div style="margin-top:4px;"><b>Hide genomes below X%</b>: removes those species from the tree view (0 = off).</div>
+                        <div style="margin-top:4px;"><b>...and &gt;15 points below phylum median</b>: only hide a species if it is also much worse than its relatives, so lineages that are low as a whole for real reasons (e.g. Microsporidia, Apicomplexa) stay.</div>
+                        <div style="margin-top:4px;"><b>Fade genomes with BUSCO &lt; 80%</b>: hides nothing; their tiles and terminal losses are drawn faint as "possible assembly gap".</div>
+                        <div style="margin-top:4px;"><b>Also filter network &amp; modules</b>: switches to a separate build where 77 poor genomes are left out of the network, co-loss scores and modules (page reloads).</div>
+                    </div>
                     <label id="tree-busco-wrap" style="display:flex; align-items:center; gap:6px;" title="Hide eukaryotes whose proteome BUSCO completeness (eukaryota_odb10) is below this (0 = off). Their own terminal-branch losses are also dropped from the co-loss scores computed on this page (Distances list, tree matrix). Species without a BUSCO score (all prokaryotes) are always kept.">
                         Hide genomes below
                         <input type="number" id="tree-busco-min" min="0" max="100" step="5" value="0" onchange="setTreeBuscoMin(this.value)" style="width:50px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">%
@@ -1501,7 +1509,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1700';
+const DATA_VERSION = '20261213-1720';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4905,8 +4913,18 @@ function computeTreeView(prefixSums) {
     const rootId = treeFocusId();
 
     // Under the union filter a single gene is present everywhere, so nothing would vary
-    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0 && !(keep && unionOn && prefixSums.length === 1);
+    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0;
+    // Loss nodes of the selected genes: a clade with a loss strictly inside it is not collapsed
+    // (with "only species with a selected gene" the lost lineages are hidden, so presence alone
+    // looks uniform everywhere)
+    const lossIn = [];
+    if (canCollapse && typeof getTreeGeneEvents === 'function') {
+        try { TREE_SELECTED_GENES.forEach(g => (getTreeGeneEvents(g).losses || []).forEach(id => { const x = byId[id]; if (x) lossIn.push([x.l0, x.l1, id]); })); } catch (e) { /* events not loaded */ }
+    }
+    // strictly inside = a smaller leaf range within the clade (a loss on the clade's own branch is fine)
+    const hasLossInside = n => lossIn.some(([l0, l1]) => n.l0 <= l0 && l1 <= n.l1 && (l1 - l0) < (n.l1 - n.l0));
     const isUniform = n => {
+        if (lossIn.length && hasLossInside(n)) return false;
         const size = shownN(n);
         for (const ps of prefixSums) {
             const c = ps[n.l1 + 1] - ps[n.l0];
@@ -8441,11 +8459,45 @@ window.setDatasetBusco = setDatasetBusco;
 // The page reloads on a switch; the network gene, the tree genes and the view ride along in
 // sessionStorage. Genes the new dataset does not have are listed in a notice, not dropped silently.
 const CARRY_KEY = 'dne_carry';
+// Option controls (checkboxes, selects, sliders, filter fields) ride along by element id;
+// the dataset choice itself and free-text search boxes do not
+const CARRY_SKIP = new Set(['dataset-select', 'search', 'sidebar-search', 'tree-species-input', 'tree-sidebar-add-input', 'tree-busco-dataset']);
+function collectCarryOpts() {
+    const o = { controls: [] };
+    document.querySelectorAll('#header input[id], #header select[id], #tree-panel input[id], #tree-panel select[id]').forEach(el => {
+        if (CARRY_SKIP.has(el.id) || el.type === 'text' && !/evalue|busco/.test(el.id)) return;
+        o.controls.push([el.id, el.type === 'checkbox' ? el.checked : el.value]);
+    });
+    try { o.domHidden = [...TREE_DOMAIN_HIDDEN]; o.domHuman = TREE_DOMAIN_HUMAN_ONLY; } catch (e) { /* page without domain rings */ }
+    try { o.lossModel = TREE_LOSS_MODEL; } catch (e) { /* not on this page */ }
+    return o;
+}
+function applyCarryOpts(o) {
+    if (!o) return;
+    (o.controls || []).forEach(([id, v]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (el.type === 'checkbox') { if (el.checked === v) return; el.checked = v; }
+        else {
+            if (el.value === v) return;
+            if (el.tagName === 'SELECT' && ![...el.options].some(op => op.value === v)) return;
+            el.disabled = false;
+            el.value = v;
+            if (el.type === 'range') el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { /* handler needs data not loaded here */ }
+    });
+    try {
+        if (o.domHidden) { TREE_DOMAIN_HIDDEN.clear(); o.domHidden.forEach(k => TREE_DOMAIN_HIDDEN.add(k)); }
+        if (o.domHuman !== undefined) TREE_DOMAIN_HUMAN_ONLY = o.domHuman;
+    } catch (e) { /* page without domain rings */ }
+    try { if (TREE_LAYOUT) renderCircularTree(); } catch (e) { /* tree not loaded */ }
+}
 function saveCarry() {
     try {
         sessionStorage.setItem(CARRY_KEY, JSON.stringify({
             from: DATASET, view: currentMode, gene: selectedGene, tree: TREE_SELECTED_GENES.slice(),
-            sidebar: CURRENT_SIDEBAR_TAB,
+            sidebar: CURRENT_SIDEBAR_TAB, opts: collectCarryOpts(),
         }));
     } catch (e) { /* storage blocked: switch without carrying */ }
 }
@@ -8541,6 +8593,7 @@ async function restoreCarry() {
                 selectGene(c.gene);
             } else miss(c.gene);
         }
+        applyCarryOpts(c.opts);
     } finally {
         showCarryLoading(null);
     }
