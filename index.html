@@ -1018,7 +1018,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 </select>
             </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Draw each clade where the selected genes are present in all or none of its species as a single wedge">
-                <input type="checkbox" id="tree-collapse-toggle" checked onchange="setTreeCollapse(this.checked)" style="cursor:pointer;">
+                <input type="checkbox" id="tree-collapse-toggle" onchange="setTreeCollapse(this.checked)" style="cursor:pointer;">
                 Collapse uniform clades
             </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Hide species that carry none of the selected genes">
@@ -1026,7 +1026,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 Only species with a selected gene
             </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Show or hide the Dollo events on the tree: dots = inferred losses, rings = the single gain (origin) of each gene">
-                <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
+                <input type="checkbox" id="tree-losses-toggle" onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
             </label>
             <span id="tree-focus-bar" style="display:none; align-items:center; gap:6px; font-size:11px; color:#38bdf8; background:rgba(56,189,248,0.10); border:1px solid rgba(56,189,248,0.3); padding:2px 4px 2px 8px; border-radius:10px;">
@@ -1411,7 +1411,7 @@ const DATASET = (new URLSearchParams(location.search).get('dataset') === 'orthol
 window.CURRENT_DATASET = DATASET;
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 // Bumped when the data files change, so browsers do not reuse stale copies
-const DATA_VERSION = '20261213-1830';
+const DATA_VERSION = '20261213-1920';
 
 const DATA = await (await fetch('data' + DATASET_SUFFIX + '.json')).json();
 
@@ -3603,7 +3603,7 @@ let TREE_LAYOUT = null;
 let TREE_PRESENCE_BUFFER = null;
 // Dollo (COUNT) events per gene: where each gene was gained / lost on the tree.
 let TREE_EVENTS = null;
-let TREE_SHOW_LOSSES = true;
+let TREE_SHOW_LOSSES = false;
 let TREE_EVENTS_FAILED = false;
 let TREE_GENE_IDX = {};
 let TREE_SELECTED_GENES = [];
@@ -4040,7 +4040,7 @@ const TREE_CLADE_PALETTE = [
     '#f781bf', '#14b8a6', '#84cc16', '#f59e0b', '#6366f1',
 ];
 let TREE_FOCUS_STACK = [];          // node ids zoomed into; last one is the drawn root
-let TREE_COLLAPSE_UNIFORM = true;
+let TREE_COLLAPSE_UNIFORM = false;
 let TREE_UNION_ONLY = false;        // draw only species carrying at least one selected gene
 let TREE_IDX = null;                // { byId, leafNode, depth, rootId }
 let TREE_VIEW = null;               // last computed view, used by hover/click handlers

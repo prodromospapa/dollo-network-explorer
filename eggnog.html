@@ -1040,7 +1040,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 </select>
             </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Draw each clade where the selected genes are present in all or none of its species as a single wedge">
-                <input type="checkbox" id="tree-collapse-toggle" checked onchange="setTreeCollapse(this.checked)" style="cursor:pointer;">
+                <input type="checkbox" id="tree-collapse-toggle" onchange="setTreeCollapse(this.checked)" style="cursor:pointer;">
                 Collapse uniform clades
             </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Hide species that carry none of the selected genes">
@@ -1097,7 +1097,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                         only if also &gt;15 points below its phylum median
                     </label>
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:5px;" title="Draw the gene tiles and terminal-branch losses of genomes with BUSCO below 80% faded, so you can see which absences may be assembly gaps. Nothing is hidden.">
-                        <input type="checkbox" id="tree-busco-mark" checked onchange="setTreeBuscoMark(this.checked)" style="cursor:pointer;">
+                        <input type="checkbox" id="tree-busco-mark" onchange="setTreeBuscoMark(this.checked)" style="cursor:pointer;">
                         Fade genomes below 80% (display only, hides nothing)
                     </label>
                     <div style="font-weight:600; color:#93c5fd; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; margin:8px 0 3px;">Network &amp; modules</div>
@@ -1123,7 +1123,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 </div>
             </span>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Show or hide the Dollo events on the tree: dots = inferred losses, rings = the single gain (origin) of each gene">
-                <input type="checkbox" id="tree-losses-toggle" checked onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
+                <input type="checkbox" id="tree-losses-toggle" onchange="toggleTreeLosses(this.checked)" style="cursor:pointer;">
                 Dollo events
             </label>
             <select id="tree-loss-model" onchange="setTreeLossModel(this.value)" title="Dollo: one gain, losses at the largest clades without the gene. Probabilistic: per-gene gain/loss model on the eukaryote tree in which an absence can be a missed gene, more likely in genomes with low BUSCO completeness; losses shown when their posterior probability is at least 0.5. Pilot: SCAPER, TTC5, CNOT11 only." style="font-size:11px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:4px; padding:1px 4px;"><option value="dollo">Dollo</option><option value="prob">Probabilistic</option></select>
@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1910';
+const DATA_VERSION = '20261213-1920';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -3806,7 +3806,7 @@ let TREE_PRESENCE_BUFFER = null;
 // Dollo (COUNT) events per gene: where each gene was gained / lost on the tree.
 let TREE_EVENTS = null;      // loss events in use: TREE_EVENTS_RAW minus BUSCO-filtered terminal losses
 let TREE_EVENTS_RAW = null;  // as loaded from tree_events_eggnog.bin
-let TREE_SHOW_LOSSES = true;
+let TREE_SHOW_LOSSES = false;
 // BUSCO filter: species (leaf index) with completeness < TREE_BUSCO_MIN are hidden from the
 // tree and alignments, and their terminal-branch losses are dropped (see applyBuscoMask).
 let TREE_BUSCO_MIN = Number(DATA.busco_min) || 0;
@@ -4579,7 +4579,7 @@ window.setHmmFilter = setHmmFilter;
 
 // ---- Filters panel (HMM + BUSCO) ----
 const BUSCO_MARK_BELOW = 80;     // genomes below this BUSCO C% are drawn faded (nothing hidden)
-let TREE_BUSCO_MARK = true;
+let TREE_BUSCO_MARK = false;
 
 function buscoLow(sp) {
     if (!TREE_BUSCO_MARK) return false;
@@ -4610,8 +4610,8 @@ document.addEventListener('click', () => {
 function resetTreeFilters() {
     document.getElementById('tree-hmm-profile').value = 'none';
     document.getElementById('tree-hmm-evalue').value = '1e-3';
-    document.getElementById('tree-busco-mark').checked = true;
-    TREE_BUSCO_MARK = true;
+    document.getElementById('tree-busco-mark').checked = false;
+    TREE_BUSCO_MARK = false;
     TREE_BUSCO_MARGIN = Number(DATA.busco_min) > 0 && DATA.busco_phylum_margin !== undefined ? Number(DATA.busco_phylum_margin) : -1;
     document.getElementById('tree-busco-rel').checked = TREE_BUSCO_MARGIN >= 0;
     setTreeBuscoMin(Number(DATA.busco_min) || 0);
@@ -4796,7 +4796,7 @@ const TREE_CLADE_PALETTE = [
     '#f781bf', '#14b8a6', '#84cc16', '#f59e0b', '#6366f1',
 ];
 let TREE_FOCUS_STACK = [];          // node ids zoomed into; last one is the drawn root
-let TREE_COLLAPSE_UNIFORM = true;
+let TREE_COLLAPSE_UNIFORM = false;
 let TREE_UNION_ONLY = false;        // draw only species carrying at least one selected gene
 let TREE_IDX = null;                // { byId, leafNode, depth, rootId }
 let TREE_VIEW = null;               // last computed view, used by hover/click handlers
