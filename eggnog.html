@@ -1494,7 +1494,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261212-2030';
+const DATA_VERSION = '20261213-1610';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4713,9 +4713,10 @@ function loadCurrentNetworkGenesInTree() {
     }
 }
 
+function treeAbsentColor(isDark) { return isDark ? '#16213a' : '#dce6f5'; }
 function blendTreeColors(presentIndices, isDark) {
     if (!presentIndices || presentIndices.length === 0) {
-        return isDark ? '#334155' : '#cbd5e1'; // Dark slate in dark mode, light grey in light mode
+        return treeAbsentColor(isDark);  // dim blue close to the background: absence reads as empty
     }
     if (presentIndices.length === 1) return TREE_PALETTE[presentIndices[0] % TREE_PALETTE.length];
     if (presentIndices.length === TREE_SELECTED_GENES.length && TREE_SELECTED_GENES.length > 1) {
@@ -5197,6 +5198,9 @@ function renderCircularTree(scaleOptions = {}) {
     // 2. Tree Branches
     const branchWidth = (parseFloat(isDark ? '1.8' : '1.7') * Math.min(1.4, Math.sqrt(textScale))).toFixed(2);
     const branchPaths = {};
+    // absent branches: thinner when the tree is crowded so they never merge into a solid block
+    const absentCol = treeAbsentColor(isDark);
+    const absentWidth = (branchWidth * Math.min(1, Math.max(0.2, 600 / Math.max(1, view.units.length)))).toFixed(2);
     view.visible.forEach(id => {
         if (id === view.rootId) return;
         const p = view.parent[id];
@@ -5209,7 +5213,8 @@ function renderCircularTree(scaleOptions = {}) {
         const large = Math.abs(aC - aP) > 180 ? 1 : 0;
         const pathD = `M ${f(xP)} ${f(yP)} A ${f(rP)} ${f(rP)} 0 ${large} ${sweep} ${f(xArc)} ${f(yArc)} L ${f(xC)} ${f(yC)}`;
         branchPaths[id] = pathD;
-        svgParts.push(`<path d="${pathD}" fill="none" stroke="${nodeColors[id]}" stroke-width="${branchWidth}" stroke-linecap="round" />`);
+        const absent = nodeColors[id] === absentCol;
+        svgParts.push(`<path d="${pathD}" fill="none" stroke="${nodeColors[id]}" stroke-width="${absent ? absentWidth : branchWidth}" stroke-linecap="round" />`);
     });
     // Wide invisible strokes over internal branches: hover for clade info, click to zoom
     view.visible.forEach(id => {
