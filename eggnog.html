@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1810';
+const DATA_VERSION = '20261213-1820';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -5206,7 +5206,8 @@ function renderCircularTree(scaleOptions = {}) {
     const R_TRACKS_END = R_TRACKS_START + TREE_SELECTED_GENES.length * (TRACK_WIDTH + 2);
     // Domain rings (optional) sit between the presence tracks and the clade arc
     const DOM_W = 46;
-    const domGenes = TREE_SHOW_DOMAINS
+    // Not with collapsed clades: a wedge stands for many proteins, so one domain ring is meaningless
+    const domGenes = TREE_SHOW_DOMAINS && !TREE_COLLAPSE_UNIFORM
         ? TREE_SELECTED_GENES.map((g, gI) => ({ g, gI, dd: treeDomainData(g) })).filter(x => x.dd)
         : [];
     const R_DOM_START = R_TRACKS_END + 8;
@@ -5603,7 +5604,10 @@ function renderCircularTree(scaleOptions = {}) {
         }
         y += Math.round(20 * textScale);
     }
-    if (TREE_SHOW_DOMAINS && !domRings.length) {
+    if (TREE_SHOW_DOMAINS && TREE_COLLAPSE_UNIFORM) {
+        svgParts.push(`<text x="0" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">Domains: turn off "Collapse uniform clades" to show them</text>`);
+        y += Math.round(20 * textScale);
+    } else if (TREE_SHOW_DOMAINS && !domRings.length) {
         svgParts.push(`<text x="0" y="${y}" font-size="${legItemSz}" fill="${legTextCol}">Domains: no InterProScan annotation for these genes yet</text>`);
         y += Math.round(20 * textScale);
     }
