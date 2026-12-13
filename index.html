@@ -1049,8 +1049,12 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                     <option value="phylogram">Use Branch Lengths</option>
                 </select>
             </label>
-            <div id="tree-species-search-wrap" title="Find a species on the tree (scientific name or taxid)">
-                <input type="text" id="tree-species-input" placeholder="Find species…" autocomplete="off" spellcheck="false">
+            <select id="tree-species-scope" title="Search species only, or every taxonomic level (genus, family, order, class, phylum, kingdom…); picking a taxon zooms into its clade" onchange="TREE_SPECIES_SCOPE=this.value; renderTreeSpeciesSuggestions()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:3px 4px; font-size:11px; cursor:pointer;">
+                <option value="all" selected>All levels</option>
+                <option value="species">Species</option>
+            </select>
+            <div id="tree-species-search-wrap" title="Find a species or a taxon on the tree (name or taxid)">
+                <input type="text" id="tree-species-input" placeholder="Find species or taxon…" autocomplete="off" spellcheck="false">
                 <button id="tree-species-clear" style="display:none;" onclick="clearTreeSpeciesFind()" title="Clear species highlight">&times;</button>
                 <div id="tree-species-suggestions"></div>
             </div>
@@ -1407,7 +1411,7 @@ const DATASET = (new URLSearchParams(location.search).get('dataset') === 'orthol
 window.CURRENT_DATASET = DATASET;
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 // Bumped when the data files change, so browsers do not reuse stale copies
-const DATA_VERSION = '20261213-1720';
+const DATA_VERSION = '20261213-1800';
 
 const DATA = await (await fetch('data' + DATASET_SUFFIX + '.json')).json();
 
@@ -4351,9 +4355,17 @@ function treeCladeBlocks(level, l0, l1, keep) {
     const colorOf = new Map();
     let pi = 0;
     ranked.forEach(c => {
-        if (c !== 'Unclassified' && pi < TREE_CLADE_PALETTE.length) colorOf.set(c, TREE_CLADE_PALETTE[pi++]);
+        if (c === 'Unclassified') return;
+        if (pi < TREE_CLADE_PALETTE.length) colorOf.set(c, TREE_CLADE_PALETTE[pi]);
+        else {
+            // beyond the palette: golden-angle hues with alternating lightness, so taxa next to
+            // each other in rank (and mostly on the ring) never look alike
+            const k = pi - TREE_CLADE_PALETTE.length;
+            colorOf.set(c, `hsl(${Math.round((k * 137.508 + 20) % 360)}, ${k % 2 ? 58 : 70}%, ${[62, 50, 72][k % 3]}%)`);
+        }
+        pi++;
     });
-    blocks.forEach((b, i) => { b.color = colorOf.get(b.clade) || (i % 2 ? '#7c8799' : '#a3adbd'); });
+    blocks.forEach((b, i) => { b.color = colorOf.get(b.clade) || (i % 2 ? '#5b6475' : '#6b7486'); });
     return { blocks, ranked, colorOf };
 }
 
@@ -4910,6 +4922,50 @@ function setupTreeSearch() {
 
 // ---- Species search: find a species on the tree and highlight its lineage ----
 let TREE_FIND_LEAF = null;      // leaf index of the searched species
+let TREE_SPECIES_SCOPE = 'all';
+let TREE_TAXA_INDEX = null;     // [{ name, lname, level, n, l0, l1 }] every named taxon above species
+function buildTreeTaxaIndex() {
+    const tax = TREE_LAYOUT.leaf_taxonomies || [];
+    const levels = ['domain', 'supergroup', 'kingdom', 'phylum', 'class', 'order', 'family', 'genus'];
+    const m = new Map();
+    tax.forEach((t, i) => {
+        if (!t) return;
+        levels.forEach(lv => {
+            const v = t[lv];
+            if (!v || v === 'Unclassified') return;
+            const k = lv + '\u0001' + v;
+            const e = m.get(k);
+            if (e) { e.n++; if (i < e.l0) e.l0 = i; if (i > e.l1) e.l1 = i; }
+            else m.set(k, { name: v, lname: v.toLowerCase(), level: lv, n: 1, l0: i, l1: i });
+        });
+    });
+    TREE_TAXA_INDEX = [...m.values()];
+}
+function searchTreeTaxa(q) {
+    q = q.trim().toLowerCase();
+    if (!q || !TREE_LAYOUT || TREE_SPECIES_SCOPE !== 'all') return [];
+    if (!TREE_TAXA_INDEX) buildTreeTaxaIndex();
+    const tiers = [[], [], []];
+    for (const e of TREE_TAXA_INDEX) {
+        if (e.lname === q || e.lname.startsWith(q)) tiers[e.lname === q ? 0 : 1].push(e);
+        else if (e.lname.includes(q)) tiers[2].push(e);
+    }
+    tiers.forEach(t => t.sort((a, b) => b.n - a.n));
+    return tiers[0].concat(tiers[1], tiers[2]);
+}
+function findTreeTaxon(e) {
+    if (!e || !TREE_LAYOUT) return;
+    if (!TREE_IDX) buildTreeIndex();
+    TREE_FIND_LEAF = null;
+    const input = document.getElementById('tree-species-input');
+    if (input) { input.value = e.name; input.blur(); }
+    document.getElementById('tree-species-suggestions').style.display = 'none';
+    document.getElementById('tree-species-clear').style.display = 'block';
+    const nid = treeMrca(e.l0, e.l1);
+    TREE_FOCUS_STACK = [];
+    if (nid !== TREE_IDX.rootId) focusTreeClade(nid);
+    else { resetTreeZoom(); renderCircularTree(); }
+}
 let TREE_SPECIES_INDEX = null;  // [{ i, name, sp }] lowercased, built on first search
 let treeSpeciesSugIdx = -1;
 const TREE_FIND_ZOOM = 3.0;
@@ -4958,15 +5014,21 @@ function renderTreeSpeciesSuggestions() {
     if (!input || !box) return;
     if (!input.value.trim()) { box.style.display = 'none'; return; }
     const hits = searchTreeSpecies(input.value);
-    treeSpeciesSugIdx = hits.length ? 0 : -1;
+    const taxa = searchTreeTaxa(input.value).slice(0, 10);
+    box._taxa = taxa;
+    treeSpeciesSugIdx = hits.length + taxa.length ? 0 : -1;
     const MAX = 30;
-    box.innerHTML = hits.length
+    const taxHtml = taxa.map((e, k) =>
+        `<div class="tree-species-opt${k === 0 ? ' active' : ''}" data-taxon="${k}">` +
+        `<span class="tree-species-opt-name">${treeEscapeHtml(e.name)}</span>` +
+        `<span class="tree-species-opt-ctx">${treeLevelLabel(e.level)} · ${e.n.toLocaleString()} species</span></div>`).join('');
+    box.innerHTML = taxHtml + (hits.length
         ? hits.slice(0, MAX).map((i, k) =>
-            `<div class="tree-species-opt${k === 0 ? ' active' : ''}" data-leaf="${i}">` +
+            `<div class="tree-species-opt${k === 0 && !taxa.length ? ' active' : ''}" data-leaf="${i}">` +
             `<span class="tree-species-opt-name">${treeEscapeHtml(treeSpeciesName(i))}</span>` +
             `<span class="tree-species-opt-ctx">${treeEscapeHtml(treeSpeciesContext(i))}</span></div>`).join('') +
           (hits.length > MAX ? `<div class="tree-species-empty">+ ${(hits.length - MAX).toLocaleString()} more, keep typing</div>` : '')
-        : `<div class="tree-species-empty">No species match</div>`;
+        : (taxa.length ? '' : `<div class="tree-species-empty">No species${TREE_SPECIES_SCOPE === 'all' ? ' or taxa' : ''} match</div>`));
     box.style.display = 'block';
 }
 
@@ -4988,7 +5050,7 @@ function setupTreeSpeciesSearch() {
         } else if (e.key === 'Enter') {
             e.preventDefault();
             const o = opts[Math.max(0, treeSpeciesSugIdx)];
-            if (o) findTreeSpecies(parseInt(o.dataset.leaf, 10));
+            if (o) pickTreeSearchOpt(o);
         } else if (e.key === 'Escape') {
             box.style.display = 'none';
             input.blur();
@@ -4999,13 +5061,17 @@ function setupTreeSpeciesSearch() {
         const o = e.target.closest('.tree-species-opt');
         if (!o) return;
         e.preventDefault();
-        findTreeSpecies(parseInt(o.dataset.leaf, 10));
+        pickTreeSearchOpt(o);
     });
     document.addEventListener('click', e => {
         if (!e.target.closest('#tree-species-search-wrap')) box.style.display = 'none';
     });
 }
 
+function pickTreeSearchOpt(o) {
+    if (o.dataset.taxon !== undefined) findTreeTaxon((document.getElementById('tree-species-suggestions')._taxa || [])[+o.dataset.taxon]);
+    else findTreeSpecies(parseInt(o.dataset.leaf, 10));
+}
 function findTreeSpecies(i) {
     if (!TREE_LAYOUT || !(i >= 0 && i < TREE_LAYOUT.n_leaves)) return;
     TREE_FIND_LEAF = i;
