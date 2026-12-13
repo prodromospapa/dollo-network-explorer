@@ -1052,8 +1052,8 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <span id="tree-filter-summary" style="font-size:11px; color:#64748b;"></span>
                 <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:380px; max-height:80vh; overflow-y:auto; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
                     <div style="font-size:10.5px; color:#64748b; margin:0 0 8px;">Everything here is off until you switch it on. Filters combine: a species keeps the gene only if one of its proteins passes all of them.</div>
-                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">1. Protein family (PANTHER) <button type="button" onclick="const i=document.getElementById('tree-hmm-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What does this do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
+                    <div id="flt-panther" style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div id="flt-panther-hd" style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">1. Protein family (PANTHER) <button type="button" onclick="const i=document.getElementById('tree-hmm-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What does this do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
                     <div id="tree-hmm-info" style="display:none; margin:4px 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">One HMM of the gene's whole protein family (PANTHER has no per-domain models). A protein passes if it scores E &le; the threshold against it, i.e. it looks like the gene along most of its length; proteins that only share one domain (e.g. a zinc finger) drop out. Example, SCAPER Homologs at 1e-3: 1,293 &rarr; 527 species.</div>
                     <style>#tree-hmm-evalue:disabled { opacity:0.35; cursor:not-allowed; }</style>
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; flex-wrap:wrap;">
@@ -1062,14 +1062,14 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                         <input type="text" id="tree-hmm-evalue" value="1e-3" disabled onchange="setHmmFilter()" onclick="event.preventDefault(); event.stopPropagation();" spellcheck="false" style="width:56px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">
                     </label>
                     </div>
-                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div id="flt-domains" style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
                     <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">2. Required domains (Pfam / InterPro) <button type="button" onclick="const i=document.getElementById('tree-dom-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What does this do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
                     <div id="tree-dom-info" style="display:none; margin:4px 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">The human protein's domains, N- to C-terminal (same groups as Choose…). Tick the ones a protein must carry. Each domain is found by its own small HMM, so every hit has its own E-value: how likely a match that good is by chance (lower = more confident). The box next to a domain is the E-value that hit must reach. Nothing ticked = no domain filter.</div>
                     <div style="color:#64748b; margin-bottom:4px;">E = confidence of each domain hit (lower is stricter).</div>
                     <div id="tree-hmm-domains"></div>
                     </div>
                     <div id="tree-hmm-status" style="color:#94a3b8; margin:-4px 0 10px 2px;"></div>
-                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div id="flt-busco" style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
                     <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">3. Genome quality (BUSCO)
                         <button type="button" onclick="const i=document.getElementById('tree-busco-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What do these options do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
                     <div style="color:#64748b; margin-bottom:6px;">Eukaryotes only; prokaryotes have no BUSCO score and are never affected.</div>
@@ -1513,20 +1513,49 @@ window.zoomTree = zoomTree;
 // same BUSCO filter is applied to them in the browser (see applyBuscoMask).
 const DATASET = (() => {
     const d = new URLSearchParams(location.search).get('dataset');
-    return d && /^eggnog(_ortho)?(_busco\d+)?$/.test(d) ? d : 'eggnog';
+    return d && (/^eggnog(_ortho)?(_busco\d+)?$/.test(d) || d === 'orthogroup' || d === 'ortholog') ? d : 'eggnog';
 })();
+// TCS (196 species) runs on this same page: only the data files differ (and there are no
+// BUSCO scores or HMM scores, so those filters are shown greyed out)
+const IS_TCS = DATASET === 'orthogroup' || DATASET === 'ortholog';
+const TCS_SUF = DATASET === 'ortholog' ? '.ortholog' : '';
+const FILE_DATA = IS_TCS ? `data${TCS_SUF}.json` : `data_${DATASET}.json`;
+const FILE_PARTNERS = IS_TCS ? `network_partners${TCS_SUF}.bin` : `network_partners_${DATASET}.bin`;
+const FILE_LAYOUT = IS_TCS ? 'tree_layout.json' : 'tree_layout_eggnog.json';
+const SPECIES_LABEL = IS_TCS ? '196 TCS Species' : '12,525 EggNOG Species';
 window.CURRENT_DATASET = DATASET;
+function applyTcsUi() {
+    if (!IS_TCS) return;
+    const ts = document.getElementById('tree-tax-select');
+    if (ts && !ts.querySelector('option[value="tcs"]')) {
+        ts.insertAdjacentHTML('afterbegin', '<option value="supergroup">Supergroup</option>');
+        ts.insertAdjacentHTML('beforeend', '<option value="tcs">TCS major clades (31)</option>');
+    }
+    // filters without data on TCS: shown, greyed, with a note
+    const grey = (id, note) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.style.opacity = '0.45';
+        el.querySelectorAll('input, select').forEach(x => { x.disabled = true; });
+        el.insertAdjacentHTML('beforeend', `<div style="color:#fbbf24; margin-top:4px; opacity:1;">${note}</div>`);
+    };
+    grey('flt-panther', 'Not available for TCS: no PANTHER scores for the TCS proteomes.');
+    grey('flt-domains', 'Not available for TCS: no domain annotation for the TCS proteomes.');
+    grey('flt-busco', 'Not available for TCS: no BUSCO scores for the TCS genomes.');
+}
 // Tree presence/events differ between homologs and orthologs; the layout (species tree) is shared.
-const TREE_SET = DATASET.startsWith('eggnog_ortho') ? 'eggnog_ortho' : 'eggnog';
+const TREE_SET = IS_TCS ? DATASET : DATASET.startsWith('eggnog_ortho') ? 'eggnog_ortho' : 'eggnog';
+const FILE_PRES = IS_TCS ? `tree_presence${TCS_SUF}.bin` : `tree_presence_${TREE_SET}.bin`;
+const FILE_EVENTS = IS_TCS ? `tree_events${TCS_SUF}.bin` : `tree_events_${TREE_SET}.bin`;
 const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-2030';
-const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
+const DATA_VERSION = '20261213-2100';
+const DATA = await (await fetch(FILE_DATA + '?v=' + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
-const BUSCO = await fetch('busco_eggnog.json?v=' + DATA_VERSION).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+const BUSCO = IS_TCS ? {} : await fetch('busco_eggnog.json?v=' + DATA_VERSION).then(r => r.ok ? r.json() : {}).catch(() => ({}));
 
 // ---- Static Metadata (fetched per-dataset, see DATA above) ----
 const NAMES = DATA.names;
@@ -1863,7 +1892,7 @@ const POPCOUNT8 = new Uint8Array(256).map((_, i) => { let c = 0; for (let v = i;
 
 async function loadPresenceBits() {
     try {
-        const resp = await fetch(`tree_presence_${TREE_SET}.bin?v=` + DATA_VERSION);
+        const resp = await fetch(FILE_PRES + '?v=' + DATA_VERSION);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const buf = await resp.arrayBuffer();
         const dv = new DataView(buf);
@@ -1920,7 +1949,7 @@ function getFullPartners(name) {
 
 async function loadPartnersGraph() {
     try {
-        const resp = await fetch(`network_partners_${DATASET}.bin?v=` + DATA_VERSION);
+        const resp = await fetch(FILE_PARTNERS + '?v=' + DATA_VERSION);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const buf = await resp.arrayBuffer();
 
@@ -3653,7 +3682,7 @@ function updateStatus() {
     const filterSuffix = (geneFilterMode !== 'all') ? ` • Filter: ${filterNames[geneFilterMode] || geneFilterMode.replace(/_/g, ' ')}` : '';
     if (currentMode === 'tree') {
         const geneCount = TREE_SELECTED_GENES.length;
-        status.innerHTML = `Mode: Species Tree • ${(TREE_LAYOUT ? TREE_LAYOUT.n_leaves : 12525).toLocaleString()} species • ${geneCount} gene${geneCount === 1 ? '' : 's'} on tree (${TREE_TAX_LEVEL.toUpperCase()} taxonomy)`;
+        status.innerHTML = `Mode: Species Tree • ${(TREE_LAYOUT ? TREE_LAYOUT.n_leaves : (IS_TCS ? 196 : 12525)).toLocaleString()} species • ${geneCount} gene${geneCount === 1 ? '' : 's'} on tree (${TREE_TAX_LEVEL.toUpperCase()} taxonomy)`;
     } else if (currentMode === 'all_clusters') {
         status.textContent = 'Mode: Leiden Modules • ' + Object.keys(CLUSTERS).length + ' clusters • ' + (cy ? cy.nodes().length : 0) + ' nodes' + filterSuffix;
     } else if (currentMode === 'single_cluster') {
@@ -4032,8 +4061,8 @@ function loadTreeAssets() {
     if (!TREE_ASSETS_PROMISE) {
         TREE_ASSETS_PROMISE = (async () => {
             const [layoutResp, presenceResp] = await Promise.all([
-                fetch('tree_layout_eggnog.json?v=' + DATA_VERSION),
-                fetch(`tree_presence_${TREE_SET}.bin?v=` + DATA_VERSION)
+                fetch(FILE_LAYOUT + '?v=' + DATA_VERSION),
+                fetch(FILE_PRES + '?v=' + DATA_VERSION)
             ]);
             if (!layoutResp.ok || !presenceResp.ok) throw new Error('Failed to load tree assets');
             const layout = await layoutResp.json();
@@ -4041,7 +4070,7 @@ function loadTreeAssets() {
             // Header: "DLTP", uint32 n_genes, uint16 n_leaves (10 bytes)
             TREE_PRESENCE_BUFFER = new Uint8Array(pBuf, 10);
             try {
-                const eResp = await fetch(`tree_events_${TREE_SET}.bin?v=` + DATA_VERSION);
+                const eResp = await fetch(FILE_EVENTS + '?v=' + DATA_VERSION);
                 if (!eResp.ok) throw new Error('HTTP ' + eResp.status);
                 const eBuf = await eResp.arrayBuffer();
                 const nG = new DataView(eBuf).getUint32(4, true);
@@ -4456,7 +4485,7 @@ function treeNodeLabel(node) {
 // dataset's own presence calls. Genes without a scores file always keep the dataset calls.
 const HMM_BASE_URL = 'hmm_scores_eggnog/';
 // on = use the scores (always, set in the Filters panel); profile 'none' (default) = every eggNOG member counts
-const HMM = { on: true, members: 'og', profile: 'none', panther: false, evalue: 1e-3, pick: new Map(), pickE: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
+const HMM = { on: !IS_TCS, members: 'og', profile: 'none', panther: false, evalue: 1e-3, pick: new Map(), pickE: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
 
 // Load a tree / alignment gene's scores in the background, then redraw with them
 function hmmEnsure(gene) {
@@ -6337,7 +6366,7 @@ function treeRevealFoundLeaf() {
 // ---- Alignment viewer: human-referenced MSA per gene (Jalview-style) ----
 // Files: MSA_BASE_URL + GENE + '.json.gz' = { g, og, ref:{acc,len}, dom:[{acc,id,name,start,end}],
 // rows:[{sp,id,s}] } with the human row first. Built by pipeline/helpers/build_tcs_alignments.py.
-const MSA_BASE_URL = 'alignments_eggnog/';
+const MSA_BASE_URL = IS_TCS ? 'alignments_' + DATASET + '/' : 'alignments_eggnog/';
 const MSA_CACHE = new Map();
 let MSA = null;   // { data, rows, cols, humanPos, colDomain, opts, ... }
 
@@ -6369,7 +6398,7 @@ async function msaLoadLayout() {
     if (typeof TREE_LAYOUT !== 'undefined' && TREE_LAYOUT) return (MSA_LAYOUT = TREE_LAYOUT);
     if (MSA_LAYOUT) return MSA_LAYOUT;
     try {
-        const r = await fetch('tree_layout_eggnog.json?v=' + DATA_VERSION);
+        const r = await fetch(FILE_LAYOUT + '?v=' + DATA_VERSION);
         if (r.ok) MSA_LAYOUT = await r.json();
     } catch (e) { console.warn('Alignment viewer: no tree layout', e); }
     if (MSA_LAYOUT) MSA_LAYOUT._idx = new Map(MSA_LAYOUT.leaf_species.map((sp, i) => [String(sp), i]));
@@ -7733,7 +7762,7 @@ function renderEdgeAlignmentModalContent() {
                                 ${sp.replace(/_/g, ' ')}
                             </span>
                         `).join('')
-                        : '<span style="color:#64748b; font-style:italic;">No discordant lineages detected for this pair in the 12,525-species tree.</span>'
+                        : `<span style="color:#64748b; font-style:italic;">No discordant lineages detected for this pair in the ${IS_TCS ? '196' : '12,525'}-species tree.</span>`
                     }
                 </div>
             </div>
@@ -7874,7 +7903,7 @@ async function generatePresentationSlideCanvas(options = {}) {
     } else if (isTree) {
         slideTitle = TREE_SELECTED_GENES.length > 0
             ? `${TREE_SELECTED_GENES.join(', ')} • Species Tree${TREE_IDX && treeFocusId() !== TREE_IDX.rootId ? ` (${treeCladeName(TREE_IDX.byId[treeFocusId()])})` : ''}`
-            : 'EggNOG Species Tree (12,525 Species)';
+            : (IS_TCS ? 'TCS Species Tree (196 Species)' : 'EggNOG Species Tree (12,525 Species)');
     } else if (selectedGene) {
         slideTitle = `${selectedGene} • Gene Co-Loss Ego Network`;
     } else if (currentMode === 'single_cluster') {
@@ -7889,7 +7918,7 @@ async function generatePresentationSlideCanvas(options = {}) {
         badges.push(`Taxonomy: ${taxLabel}`);
         badges.push(`Branches: ${TREE_BRANCH_MODE === 'taxonomy' ? 'Taxonomy Clade' : 'Gene Parsimony'}`);
         badges.push(`Lengths: ${TREE_BRANCH_LEN_MODE === 'phylogram' ? 'Phylogram' : 'Cladogram'}`);
-        badges.push('12,525 EggNOG Species');
+        badges.push(SPECIES_LABEL);
     } else if (selectedGene || currentMode === 'network' || currentMode === 'gene') {
         const thresh = parseFloat(document.getElementById('thresh')?.value || 0.20).toFixed(2);
         const topn = document.getElementById('toggle-topn-max')?.checked ? 'Max' : (document.getElementById('topn')?.value || 25);
@@ -7916,7 +7945,7 @@ async function generatePresentationSlideCanvas(options = {}) {
     } else {
         badges.push(`${Object.keys(CLUSTERS).length} Leiden Modules`);
         badges.push(`${NAMES.length.toLocaleString()} Genes`);
-        badges.push('12,525 EggNOG Species');
+        badges.push(SPECIES_LABEL);
     }
 
     // Draw Branding Watermark on Top Right (measured first so the title knows how much room it can use)
@@ -7927,7 +7956,7 @@ async function generatePresentationSlideCanvas(options = {}) {
     ctx.fillText('DOLLO NETWORK EXPLORER', SW - 52, 62);
     ctx.font = fs('12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif');
     ctx.fillStyle = P.textMuted;
-    ctx.fillText('Dollo Parsimony Co-Loss Analysis • 12,525 Genomes', SW - 52, 82);
+    ctx.fillText(`Dollo Parsimony Co-Loss Analysis • ${IS_TCS ? '196' : '12,525'} Genomes`, SW - 52, 82);
     ctx.textAlign = 'left';
 
     // Draw Slide Title (auto-shrinks to fit so a long/scaled title never overlaps the watermark)
@@ -8567,7 +8596,7 @@ async function generatePresentationSlideCanvas(options = {}) {
     // 5. Slide Footer Bar
     ctx.font = fs('11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif');
     ctx.fillStyle = P.footerText;
-    ctx.fillText('Dollo Network Explorer • Dollo Parsimony Co-Loss Analysis Across 12,525 EggNOG Species • Presentation Slide Export', 52, SH - 28);
+    ctx.fillText(`Dollo Network Explorer • Dollo Parsimony Co-Loss Analysis Across ${SPECIES_LABEL} • Presentation Slide Export`, 52, SH - 28);
 
     ctx.textAlign = 'right';
     const todayStr = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -8744,16 +8773,8 @@ async function switchDataset(value) {
         location.href = 'eggnog.html' + (value === 'eggnog' ? '' : '?dataset=' + value);
         return;
     }
-    // TCS (orthogroup/ortholog) lives in index.html
-    let basePath = location.pathname;
-    if (basePath.endsWith('eggnog.html')) {
-        basePath = basePath.replace('eggnog.html', 'index.html');
-    }
-    const url = new URL(location.origin + basePath + location.search);
-    // index.html without ?dataset= redirects to eggnog.html (the default), so name the TCS dataset explicitly
-    url.searchParams.set('dataset', value);
     saveCarry();
-    location.href = url.toString();
+    location.href = 'eggnog.html?dataset=' + value;
 }
 function switchDataSource(src) {
     const p = datasetParts(DATASET);
@@ -8939,6 +8960,7 @@ function initApp() {
     loadPartnersGraph();
     loadPresenceBits();
     showAllClusters();
+    applyTcsUi();
     restoreCarry();
 }
 if (document.readyState === 'loading') {
