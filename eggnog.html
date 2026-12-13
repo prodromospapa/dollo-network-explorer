@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1850';
+const DATA_VERSION = '20261213-1900';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4934,7 +4934,8 @@ function computeTreeView(prefixSums) {
     const rootId = treeFocusId();
 
     // Under the union filter a single gene is present everywhere, so nothing would vary
-    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0;
+    // a small clade (<= 40 species shown) is drawn in full, every species with its name
+    const canCollapse = TREE_COLLAPSE_UNIFORM && prefixSums.length > 0 && shownN(byId[rootId]) > 40;
     // Loss nodes of the selected genes: a clade with a loss strictly inside it is not collapsed
     // (with "only species with a selected gene" the lost lineages are hidden, so presence alone
     // looks uniform everywhere)
@@ -5030,12 +5031,16 @@ function computeTreeView(prefixSums) {
 
     // Angles decrease clockwise from start_deg; shown leaves inside a wedge split it evenly
     const totalW = units.reduce((s, u) => s + u.w, 0);
-    const step = (360.0 - TREE_LAYOUT.gap_deg) / totalW;
+    // Few units: a fan opening to the right (readable, short spokes) instead of a full circle
+    const small = units.length <= 40;
+    const span = small ? Math.min(360.0 - TREE_LAYOUT.gap_deg, Math.max(150, units.length * 11)) : 360.0 - TREE_LAYOUT.gap_deg;
+    const step = span / totalW;
     const leafA0 = new Float64Array(nL);
     const leafA1 = new Float64Array(nL);
     const nodeA = new Float64Array(byId.length);
     const nodeR = new Float64Array(byId.length);
-    let a = TREE_LAYOUT.start_deg;
+    let a = small ? span / 2 : TREE_LAYOUT.start_deg;
+    const spanA0 = a;
     units.forEach(u => {
         const n = byId[u.id];
         u.a0 = a;
@@ -5078,7 +5083,8 @@ function computeTreeView(prefixSums) {
         nodeR[id] = (byId[id].leaf && !phylo && !groups.has(id)) ? R1 : R0 + (R1 - R0) * (depth[id] - d0) / maxD;
     });
 
-    return { rootId, visible, units, collapsed, groups, parent, drawId, keep, unionOn: unionOn && !!keep, shownN, leafA0, leafA1, nodeA, nodeR, prefixSums };
+    return { rootId, visible, units, collapsed, groups, parent, drawId, keep, unionOn: unionOn && !!keep, shownN, leafA0, leafA1, nodeA, nodeR, prefixSums,
+             small, spanA0, spanA1: spanA0 - span };
 }
 
 // Contiguous runs of one taxon at `level` over the shown leaves in l0..l1,
@@ -5135,7 +5141,7 @@ function renderCircularTree(scaleOptions = {}) {
     const isDark = getEffectiveTreeTheme() === 'dark';
 
     const SIZE = 1000;
-    const CX = SIZE / 2;
+    let CX = SIZE / 2;   // moved left below for a small (fan) tree
     const CY = SIZE / 2;
     const nLeaves = TREE_LAYOUT.n_leaves;
     const { byId } = TREE_IDX;
@@ -5152,6 +5158,7 @@ function renderCircularTree(scaleOptions = {}) {
         return ps;
     });
     const view = computeTreeView(prefixSums);
+    if (view.small) CX = SIZE / 2 - Math.round(TREE_LAYOUT.r_tree * 0.8);
     TREE_VIEW = view;
     const focusNode = byId[view.rootId];
     const isFocused = view.rootId !== TREE_IDX.rootId;
@@ -5443,7 +5450,7 @@ function renderCircularTree(scaleOptions = {}) {
         const pres = presenceVectors[gI];
         const backbone = isDark ? '#64748b' : '#94a3b8';
         const rOf = pos => r0 + DOM_W * Math.min(pos, dd.maxLen) / dd.maxLen;
-        svgParts.push(`<path d="${arcPath(r0 - 2, TREE_LAYOUT.start_deg, TREE_LAYOUT.start_deg - 359.99)}" fill="none" stroke="${backbone}" stroke-opacity="0.25" stroke-width="0.4" />`);
+        svgParts.push(`<path d="${arcPath(r0 - 2, view.spanA0, Math.max(view.spanA1, view.spanA0 - 359.99))}" fill="none" stroke="${backbone}" stroke-opacity="0.25" stroke-width="0.4" />`);
         view.units.forEach(u => {
             const cands = [];
             for (let li = u.l0; li <= u.l1; li++) {
@@ -5481,7 +5488,23 @@ function renderCircularTree(scaleOptions = {}) {
     // 4. Clade Outer Arcs and Labels (click to zoom into the clade)
     const arcStroke = (5.5 * Math.min(1.4, Math.sqrt(textScale))).toFixed(1);
     const baseFont = cladeBlocks.length > 40 ? 7.5 : 8.5;
-    const fontSize = (baseFont * textScale).toFixed(1);
+    const fontSize = ((view.small ? 15 : baseFont) * textScale).toFixed(1);
+    // Small (fan) tree: species / wedge names outside the clade arc, clade names beyond them
+    let smallLabelW = 0;
+    if (view.small) {
+        const sfs = Math.min(18, Math.max(11, 260 / view.units.length)) * Math.min(1.4, textScale);
+        const labCol = isDark ? '#e2e8f0' : '#1f2937';
+        const items = view.units.map(u => {
+            const n = byId[u.id], grp = view.groups.get(u.id);
+            const name = n.leaf && !grp ? treeSpeciesName(n.l0) : grp ? `${grp.members.length} lineages (${grp.n})` : `${treeCladeName(n)} (${u.n})`;
+            return { a: view.nodeA[u.id], name: name.length > 34 ? name.slice(0, 33) + '…' : name, it: n.leaf && !grp };
+        });
+        items.forEach(o => {
+            const t = radialText(R_CLADE_ARC + 10, o.a, true);
+            svgParts.push(`<text x="${t.x}" y="${t.y}" transform="rotate(${t.rot}, ${t.x}, ${t.y})" font-size="${sfs.toFixed(1)}"${o.it ? ' font-style="italic"' : ''} fill="${labCol}" text-anchor="${t.anchor}" dominant-baseline="middle" pointer-events="none">${treeEscapeHtml(o.name)}</text>`);
+        });
+        smallLabelW = Math.max(...items.map(o => o.name.length)) * sfs * 0.56 + 6;
+    }
     cladeBlocks.forEach(block => {
         const a0 = view.leafA0[block.start_idx];
         const a1 = view.leafA1[block.end_idx];
@@ -5490,7 +5513,7 @@ function renderCircularTree(scaleOptions = {}) {
 
         // Skip labels for sectors too narrow to hold text
         if (a0 - a1 < 1.6) return;
-        const t = radialText(R_CLADE_ARC + 14, (a0 + a1) / 2, true);
+        const t = radialText(R_CLADE_ARC + 14 + smallLabelW, (a0 + a1) / 2, true);
         svgParts.push(`<text ${hit} x="${t.x}" y="${t.y}" transform="rotate(${t.rot}, ${t.x}, ${t.y})" font-size="${fontSize}" font-weight="700" fill="${block.color}" text-anchor="${t.anchor}" dominant-baseline="middle">${block.clade}</text>`);
     });
 
@@ -5566,7 +5589,7 @@ function renderCircularTree(scaleOptions = {}) {
         let lI = shown.length;
         if (rankedClades.length > shown.length) {
             const y = itemStartY + lI * lineGap;
-            svgParts.push(`<text x="0" y="${y + rectH - 1}" font-size="${(8.5 * textScale).toFixed(1)}" fill="#94a3b8">+ ${rankedClades.length - shown.length} more (grey)</text>`);
+            svgParts.push(`<text x="0" y="${y + rectH - 1}" font-size="${(8.5 * textScale).toFixed(1)}" fill="#94a3b8">+ ${rankedClades.length - shown.length} more</text>`);
             lI++;
         }
         legendBottom = itemStartY + lI * lineGap;
