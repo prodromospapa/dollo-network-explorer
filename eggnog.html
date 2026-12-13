@@ -1093,7 +1093,7 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                         <span style="color:#64748b;">(0 = off)</span>
                     </label>
                     <label id="tree-busco-rel-wrap" style="display:flex; align-items:center; gap:6px; cursor:pointer; margin:3px 0 0 18px;" title="Only hide a species if it is also more than 15 points below the median BUSCO of its phylum. Keeps lineages that score low as a whole because they really lost these genes (Microsporidia ~25%, Apicomplexa ~50%, Giardia). Phyla with fewer than 3 scored species are never hidden in this mode.">
-                        <input type="checkbox" id="tree-busco-rel" checked onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
+                        <input type="checkbox" id="tree-busco-rel" onchange="setTreeBuscoRelative(this.checked)" style="cursor:pointer;">
                         only if also &gt;15 points below its phylum median
                     </label>
                     <label style="display:flex; align-items:center; gap:6px; cursor:pointer; margin-top:5px;" title="Draw the gene tiles and terminal-branch losses of genomes with BUSCO below 80% faded, so you can see which absences may be assembly gaps. Nothing is hidden.">
@@ -1528,7 +1528,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1900';
+const DATA_VERSION = '20261213-1910';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -3813,7 +3813,7 @@ let TREE_BUSCO_MIN = Number(DATA.busco_min) || 0;
 // Relative rule: also require C more than this many points below the species' phylum median,
 // so lineages that are low as a whole (Microsporidia, Apicomplexa, ...) are kept. -1 = off.
 const BUSCO_PHYLUM_MARGIN_DEFAULT = 15;
-let TREE_BUSCO_MARGIN = DATA.busco_phylum_margin !== undefined ? Number(DATA.busco_phylum_margin) : BUSCO_PHYLUM_MARGIN_DEFAULT;
+let TREE_BUSCO_MARGIN = Number(DATA.busco_min) > 0 && DATA.busco_phylum_margin !== undefined ? Number(DATA.busco_phylum_margin) : -1;
 let TREE_BUSCO_HIDE = null;  // Uint8Array per leaf, or null when nothing is hidden
 let TREE_BUSCO_NHIDDEN = 0;
 let TREE_GENE_IDX = {};
@@ -4612,8 +4612,8 @@ function resetTreeFilters() {
     document.getElementById('tree-hmm-evalue').value = '1e-3';
     document.getElementById('tree-busco-mark').checked = true;
     TREE_BUSCO_MARK = true;
-    if (TREE_BUSCO_MARGIN < 0) setTreeBuscoRelative(true);
-    document.getElementById('tree-busco-rel').checked = true;
+    TREE_BUSCO_MARGIN = Number(DATA.busco_min) > 0 && DATA.busco_phylum_margin !== undefined ? Number(DATA.busco_phylum_margin) : -1;
+    document.getElementById('tree-busco-rel').checked = TREE_BUSCO_MARGIN >= 0;
     setTreeBuscoMin(Number(DATA.busco_min) || 0);
     if (typeof syncBuscoRel === 'function') syncBuscoRel();
     setHmmFilter();
@@ -4640,7 +4640,11 @@ function updateTreeFilterSummary() {
     if (cnt && TREE_LAYOUT) {
         let low = 0;
         for (const sp of TREE_LAYOUT.leaf_species) { const b = BUSCO[String(sp)]; if (b && b[0] < BUSCO_MARK_BELOW) low++; }
-        cnt.textContent = (TREE_BUSCO_NHIDDEN ? `${TREE_BUSCO_NHIDDEN.toLocaleString()} genomes hidden. ` : 'Nothing hidden. ') +
+        let below = 0;
+        if (TREE_BUSCO_MIN) for (const sp of TREE_LAYOUT.leaf_species) { const b = BUSCO[String(sp)]; if (b && b[0] < TREE_BUSCO_MIN) below++; }
+        const kept = below - TREE_BUSCO_NHIDDEN;
+        cnt.textContent = (TREE_BUSCO_MIN ? `${below.toLocaleString()} genomes below ${TREE_BUSCO_MIN}%: ${TREE_BUSCO_NHIDDEN.toLocaleString()} hidden` +
+                (kept > 0 ? `, ${kept.toLocaleString()} kept by the phylum-median rule` : '') + '. ' : 'Nothing hidden. ') +
             `${low.toLocaleString()} genomes have BUSCO < ${BUSCO_MARK_BELOW}%` + (TREE_BUSCO_MARK ? ' (faded).' : '.');
     }
 }
