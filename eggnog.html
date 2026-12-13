@@ -1039,6 +1039,15 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                     <option value="genus">Genus</option>
                 </select>
             </label>
+            <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500;" title="Show only one domain of life (by the domain rank). Dollo events are still computed on the full tree.">
+                Show
+                <select id="tree-domain-only" onchange="setTreeDomainOnly(this.value)" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:3px 6px; font-size:11px; outline:none; cursor:pointer;">
+                    <option value="all" selected>All domains</option>
+                    <option value="Eukaryota">Eukaryota only</option>
+                    <option value="Bacteria">Bacteria only</option>
+                    <option value="Archaea">Archaea only</option>
+                </select>
+            </label>
             <label style="font-size:11px; color:#94a3b8; display:flex; align-items:center; gap:4px; font-weight:500; cursor:pointer;" title="Draw each clade where the selected genes are present in all or none of its species as a single wedge">
                 <input type="checkbox" id="tree-collapse-toggle" onchange="setTreeCollapse(this.checked)" style="cursor:pointer;">
                 Collapse uniform clades
@@ -1551,7 +1560,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-2100';
+const DATA_VERSION = '20261213-2130';
 const DATA = await (await fetch(FILE_DATA + '?v=' + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4173,7 +4182,7 @@ function applyBuscoMask() {
     DOLLO_PARTNER_CACHE.clear();
     DOLLO_LOSS_INDEX = null;
     const box = document.getElementById('tree-busco-min');
-    if (box && Number(box.value) !== TREE_BUSCO_MIN) box.value = TREE_BUSCO_MIN;
+    if (box && !IS_TCS && Number(box.value) !== TREE_BUSCO_MIN) box.value = TREE_BUSCO_MIN;
     const rel = document.getElementById('tree-busco-rel');
     if (rel) rel.checked = TREE_BUSCO_MARGIN >= 0;
     updateTreeFilterSummary();
@@ -4722,6 +4731,7 @@ function hmmUpdateStatus() {
 }
 
 async function hmmRefresh() {
+    saveFilterState();
     if (HMM.on) {
         const genes = new Set(TREE_SELECTED_GENES);
         if (MSA && MSA.data) genes.add(MSA.data.g);
@@ -4792,7 +4802,54 @@ function resetTreeFilters() {
 }
 window.resetTreeFilters = resetTreeFilters;
 
+// Filter settings live in sessionStorage so they survive every dataset switch (Homologs <->
+// Orthologs, TCS <-> EggNOG, BUSCO build) and reloads in this tab. TCS has no data for them:
+// it shows the stored values greyed and never overwrites them.
+const FILTER_KEY = 'dne_filters';
+let FILTERS_RESTORING = false;
+function saveFilterState() {
+    if (IS_TCS || FILTERS_RESTORING) return;
+    try {
+        sessionStorage.setItem(FILTER_KEY, JSON.stringify({
+            panther: HMM.panther, evalue: HMM.evalue,
+            pick: [...HMM.pick].map(([g, x]) => [g, [...x]]),
+            pickE: [...HMM.pickE].map(([g, m]) => [g, [...m]]),
+            buscoMin: TREE_BUSCO_MIN, buscoRel: TREE_BUSCO_MARGIN >= 0, buscoMark: TREE_BUSCO_MARK,
+        }));
+    } catch (e) { /* storage blocked */ }
+}
+function restoreFilterState() {
+    let f = null;
+    try { f = JSON.parse(sessionStorage.getItem(FILTER_KEY) || 'null'); } catch (e) { f = null; }
+    if (!f) return;
+    FILTERS_RESTORING = true;
+    try {
+        const pc = document.getElementById('tree-hmm-panther'), ev = document.getElementById('tree-hmm-evalue');
+        if (pc) pc.checked = !!f.panther;
+        if (ev && f.evalue) ev.value = f.evalue;
+        HMM.pick = new Map((f.pick || []).map(([g, x]) => [g, new Set(x)]));
+        HMM.pickE = new Map((f.pickE || []).map(([g, m]) => [g, new Map(m)]));
+        const bm = document.getElementById('tree-busco-min'), br = document.getElementById('tree-busco-rel'), bk = document.getElementById('tree-busco-mark');
+        if (bm) bm.value = f.buscoMin || 0;
+        if (br) br.checked = !!f.buscoRel;
+        if (bk) bk.checked = !!f.buscoMark;
+        if (!IS_TCS) {
+            HMM.panther = !!f.panther;
+            if (f.evalue) HMM.evalue = f.evalue;
+            ev.disabled = !HMM.panther;
+            HMM.profile = hmmAnyOn() ? 'on' : 'none';
+            TREE_BUSCO_MARK = !!f.buscoMark;
+            TREE_BUSCO_MARGIN = f.buscoRel ? BUSCO_PHYLUM_MARGIN_DEFAULT : -1;
+            setTreeBuscoMin(f.buscoMin || 0);
+            if (typeof syncBuscoRel === 'function') syncBuscoRel();
+            hmmRefresh();
+        }
+    } finally { FILTERS_RESTORING = false; }
+    updateTreeFilterSummary();
+}
+
 function updateTreeFilterSummary() {
+    saveFilterState();
     const parts = [];
     if (HMM.members === 'ortho') parts.push('Pairwise orthologs');
     if (HMM.panther) parts.push(`PANTHER E ≤ ${HMM.evalue.toExponential(0)}`);
@@ -4968,7 +5025,15 @@ const TREE_CLADE_PALETTE = [
 ];
 let TREE_FOCUS_STACK = [];          // node ids zoomed into; last one is the drawn root
 let TREE_COLLAPSE_UNIFORM = false;
-let TREE_UNION_ONLY = false;        // draw only species carrying at least one selected gene
+let TREE_UNION_ONLY = false;
+let TREE_DOMAIN_ONLY = 'all';       // 'all' or a domain name: draw only that domain's species
+function setTreeDomainOnly(v) {
+    TREE_DOMAIN_ONLY = v || 'all';
+    TREE_FOCUS_STACK = [];
+    if (typeof resetTreeZoom === 'function') resetTreeZoom();
+    if (TREE_LAYOUT) renderCircularTree();
+}
+window.setTreeDomainOnly = setTreeDomainOnly;        // draw only species carrying at least one selected gene
 let TREE_IDX = null;                // { byId, leafNode, depth, rootId }
 let TREE_VIEW = null;               // last computed view, used by hover/click handlers
 
@@ -5090,11 +5155,14 @@ function computeTreeView(prefixSums) {
     let keep = null, U = null;
     const unionOn = TREE_UNION_ONLY && prefixSums.length > 0;
     const hide = TREE_BUSCO_HIDE;
-    if (unionOn || hide) {
+    const domOnly = TREE_DOMAIN_ONLY !== 'all' ? TREE_DOMAIN_ONLY : null;
+    const taxL = TREE_LAYOUT.leaf_taxonomies;
+    if (unionOn || hide || domOnly) {
         keep = new Uint8Array(nL);
         U = new Uint32Array(nL + 1);
         for (let i = 0; i < nL; i++) {
-            if (!unionOn) keep[i] = hide[i] ? 0 : 1;
+            if (domOnly && !(taxL[i] && taxL[i].domain === domOnly)) keep[i] = 0;
+            else if (!unionOn) keep[i] = hide && hide[i] ? 0 : 1;
             else for (const ps of prefixSums) {
                 if (ps[i + 1] > ps[i]) { keep[i] = 1; break; }
             }
@@ -5430,6 +5498,9 @@ function renderCircularTree(scaleOptions = {}) {
         return { x: f(x), y: f(y), rot: rot.toFixed(1), anchor };
     }
 
+    // Searched-taxon mark goes here, under everything else, so it never covers names (filled in at 4a)
+    const taxonMarkIdx = svgParts.length;
+    svgParts.push('');
     // 1. Clade Background Wedges
     const wedgeOpacity = isDark ? '0.14' : '0.08';
     cladeBlocks.forEach(block => {
@@ -5698,7 +5769,7 @@ function renderCircularTree(scaleOptions = {}) {
         const fr = TREE_IDX.byId[view.rootId];
         const hl = isDark ? '#fde047' : '#ca8a04';
         let run = null, nHit = 0;
-        svgParts.push('<g id="tree-taxon-mark" pointer-events="none">');
+        const mark = ['<g id="tree-taxon-mark" pointer-events="none">'];
         const flush = () => {
             if (!run) return;
             const a0 = view.leafA0[run[0]], a1 = view.leafA1[run[1]];
@@ -5706,8 +5777,10 @@ function renderCircularTree(scaleOptions = {}) {
             let nid = treeMrca(run[0], run[1]);
             while (nid !== view.rootId && view.drawId[nid] !== nid && TREE_IDX.byId[nid].p != null) nid = TREE_IDX.byId[nid].p;
             const rIn = Math.max(R_ROOT, (view.nodeR[nid] || R_ROOT) - 4);
-            svgParts.push(`<path d="${sectorPath(rIn, R_CLADE_ARC + 34, a0, a1)}" fill="${hl}" fill-opacity="0.10" stroke="${hl}" stroke-width="1.6" stroke-dasharray="5 3" />`);
-            svgParts.push(`<path d="${arcPath(R_CLADE_ARC + 30, a0, a1)}" fill="none" stroke="${hl}" stroke-width="${(arcStroke * 1.2).toFixed(1)}" stroke-linecap="butt" />`);
+            // outline from the clade's node out to the clade ring; the band sits just inside the ring,
+            // clear of the ring labels and species names outside it
+            mark.push(`<path d="${sectorPath(rIn, R_CLADE_ARC - 4, a0, a1)}" fill="${hl}" fill-opacity="0.10" stroke="${hl}" stroke-width="1.6" stroke-dasharray="5 3" />`);
+            mark.push(`<path d="${arcPath(R_CLADE_ARC - 7, a0, a1)}" fill="none" stroke="${hl}" stroke-width="${(arcStroke * 0.9).toFixed(1)}" stroke-opacity="0.85" stroke-linecap="butt" />`);
             run = null;
         };
         for (let i = fr.l0; i <= fr.l1; i++) {
@@ -5716,7 +5789,8 @@ function renderCircularTree(scaleOptions = {}) {
             else flush();
         }
         flush();
-        svgParts.push('</g>');
+        mark.push('</g>');
+        svgParts[taxonMarkIdx] = mark.join('');
         if (!nHit && !ft.warned && (ft.warned = true)) setTimeout(() => showTreeToast(`${ft.name}: no species shown in this view (check "Only species with a selected gene" / BUSCO hiding)`), 0);
     }
 
@@ -8806,7 +8880,8 @@ const CARRY_SKIP = new Set(['dataset-select', 'search', 'sidebar-search', 'tree-
 function collectCarryOpts() {
     const o = { controls: [] };
     document.querySelectorAll('#header input[id], #header select[id], #tree-panel input[id], #tree-panel select[id]').forEach(el => {
-        if (CARRY_SKIP.has(el.id) || el.type === 'text' && !/evalue|busco/.test(el.id)) return;
+        // the Filters panel is kept in sessionStorage (saveFilterState), not carried here
+        if (CARRY_SKIP.has(el.id) || el.closest('#tree-filters-panel') || el.type === 'text') return;
         o.controls.push([el.id, el.type === 'checkbox' ? el.checked : el.value]);
     });
     try { o.domHidden = [...TREE_DOMAIN_HIDDEN]; o.domHuman = TREE_DOMAIN_HUMAN_ONLY; } catch (e) { /* page without domain rings */ }
@@ -8960,6 +9035,7 @@ function initApp() {
     loadPartnersGraph();
     loadPresenceBits();
     showAllClusters();
+    restoreFilterState();
     applyTcsUi();
     restoreCarry();
 }
