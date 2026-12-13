@@ -1411,7 +1411,7 @@ const DATASET = (new URLSearchParams(location.search).get('dataset') === 'orthol
 window.CURRENT_DATASET = DATASET;
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 // Bumped when the data files change, so browsers do not reuse stale copies
-const DATA_VERSION = '20261213-1800';
+const DATA_VERSION = '20261213-1830';
 
 const DATA = await (await fetch('data' + DATASET_SUFFIX + '.json')).json();
 
@@ -4460,11 +4460,13 @@ function renderCircularTree(scaleOptions = {}) {
     const f = v => v.toFixed(2);
     // Annular sector between radii rIn..rOut from angle a0 down to a1
     function sectorPath(rIn, rOut, a0, a1) {
+        if (a0 - a1 > 359) { const m = (a0 + a1) / 2; return sectorPath(rIn, rOut, a0, m) + ' ' + sectorPath(rIn, rOut, m, a1); }
         const large = (a0 - a1) > 180 ? 1 : 0;
         const [x1, y1] = pt(rIn, a0), [x2, y2] = pt(rOut, a0), [x3, y3] = pt(rOut, a1), [x4, y4] = pt(rIn, a1);
         return `M ${f(x1)} ${f(y1)} L ${f(x2)} ${f(y2)} A ${rOut} ${rOut} 0 ${large} 0 ${f(x3)} ${f(y3)} L ${f(x4)} ${f(y4)} A ${rIn} ${rIn} 0 ${large} 1 ${f(x1)} ${f(y1)} Z`;
     }
     function arcPath(r, a0, a1) {
+        if (a0 - a1 > 359) { const m = (a0 + a1) / 2; return arcPath(r, a0, m) + ' ' + arcPath(r, m, a1).replace(/^M [^A]*/, ''); }
         const large = (a0 - a1) > 180 ? 1 : 0;
         const [xS, yS] = pt(r, a0), [xE, yE] = pt(r, a1);
         return `M ${f(xS)} ${f(yS)} A ${r} ${r} 0 ${large} 0 ${f(xE)} ${f(yE)}`;
