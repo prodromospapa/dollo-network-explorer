@@ -1051,31 +1051,26 @@ body.light-theme #msa-tools label select { background:#f8fafc; border-color:#cbd
                 <button class="btn" id="tree-filters-btn" onclick="toggleTreeFiltersPanel(event)" title="Homolog (HMM) and genome-quality (BUSCO) filters for the species tree and the alignment viewer" style="padding:3px 10px; font-size:11px; font-weight:600;">Filters &#9662;</button>
                 <span id="tree-filter-summary" style="font-size:11px; color:#64748b;"></span>
                 <div id="tree-filters-panel" onclick="event.stopPropagation()" style="display:none; position:absolute; top:calc(100% + 6px); left:0; z-index:300; width:380px; max-height:80vh; overflow-y:auto; background:#0f1629; border:1px solid #3a4570; border-radius:8px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,0.45); font-size:11px; color:#cbd5e1; line-height:1.5;">
+                    <div style="font-size:10.5px; color:#64748b; margin:0 0 8px;">Everything here is off until you switch it on. Filters combine: a species keeps the gene only if one of its proteins passes all of them.</div>
                     <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">HMM filter</div>
-                    <div style="color:#64748b; margin-bottom:6px;">Which eggNOG proteins count as the gene. Off (None) by default.</div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" title="A species has the gene only if at least one of its eggNOG proteins scores E ≤ the threshold against the chosen profile: the gene's PANTHER family, or the Pfam domains of the human protein (all of them, or any one). None = every eggNOG member counts.">
-                        Profile
-                        <select id="tree-hmm-profile" onchange="setHmmFilter()" style="background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; border-radius:4px; padding:2px 4px; font-size:11px;">
-                            <option value="none" selected>None</option>
-                            <option value="panther">PANTHER family</option>
-                            <option value="pfam_pick">Domains (you choose)</option>
-                        </select>
-                        <button type="button" onclick="const i=document.getElementById('tree-hmm-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What do these filters do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button>
-                        E &le;
-                        <style>#tree-hmm-evalue:disabled { opacity:0.35; cursor:not-allowed; }</style>
-                        <input type="text" id="tree-hmm-evalue" value="1e-3" disabled onchange="setHmmFilter()" spellcheck="false" style="width:56px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">
-                    </div>
-                    <div id="tree-hmm-domains" style="display:none; margin-top:6px;"></div>
-                    <div id="tree-hmm-info" style="display:none; margin-top:6px; padding:6px 8px; background:#0b1222; border:1px solid #23304d; border-radius:6px; color:#cbd5e1;">
-                        <div><b>PANTHER family</b>: one HMM of the whole protein family (no per-domain models). Keeps species with a protein that looks like the gene along most of its length; proteins that only share one domain (e.g. a zinc finger) drop out.</div>
-                        <div style="margin-top:4px;"><b>Domains (you choose)</b>: tick the human protein's domains (Pfam / InterPro, N- to C-terminal, as in Choose…) that a protein must carry; each has its own E threshold (starts at the shared one). A protein needs every ticked domain; nothing ticked = no filter for that gene.</div>
-                        <div style="margin-top:4px; color:#94a3b8;">Example, SCAPER Homologs (E &le; 1e-3): none 1,293 species &middot; PANTHER 527.</div>
-                    </div>
-                    <div id="tree-hmm-status" style="color:#94a3b8; margin-top:4px;"></div>
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">1. Protein family (PANTHER) <button type="button" onclick="const i=document.getElementById('tree-hmm-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What does this do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
+                    <div id="tree-hmm-info" style="display:none; margin:4px 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">One HMM of the gene's whole protein family (PANTHER has no per-domain models). A protein passes if it scores E &le; the threshold against it, i.e. it looks like the gene along most of its length; proteins that only share one domain (e.g. a zinc finger) drop out. Example, SCAPER Homologs at 1e-3: 1,293 &rarr; 527 species.</div>
+                    <style>#tree-hmm-evalue:disabled { opacity:0.35; cursor:not-allowed; }</style>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; flex-wrap:wrap;">
+                        <input type="checkbox" id="tree-hmm-panther" onchange="setHmmFilter()" style="cursor:pointer;">
+                        Must match the PANTHER family, E &le;
+                        <input type="text" id="tree-hmm-evalue" value="1e-3" disabled onchange="setHmmFilter()" onclick="event.preventDefault(); event.stopPropagation();" spellcheck="false" style="width:56px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:2px 4px; border-radius:4px; font-size:11px;">
+                    </label>
                     </div>
                     <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
-                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">Genome quality (BUSCO)
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">2. Required domains (Pfam / InterPro) <button type="button" onclick="const i=document.getElementById('tree-dom-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What does this do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
+                    <div id="tree-dom-info" style="display:none; margin:4px 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">The human protein's domains, N- to C-terminal (same groups as Choose…). Tick the ones a protein must carry. Each domain is found by its own small HMM, so every hit has its own E-value: how likely a match that good is by chance (lower = more confident). The box next to a domain is the E-value that hit must reach. Nothing ticked = no domain filter.</div>
+                    <div style="color:#64748b; margin-bottom:4px;">E = confidence of each domain hit (lower is stricter).</div>
+                    <div id="tree-hmm-domains"></div>
+                    </div>
+                    <div id="tree-hmm-status" style="color:#94a3b8; margin:-4px 0 10px 2px;"></div>
+                    <div style="margin-bottom:10px; padding:8px 10px; background:#0b1222; border:1px solid #23304d; border-radius:7px;">
+                    <div style="font-weight:700; font-size:12px; color:#e2e8f0; margin-bottom:2px; display:flex; align-items:center; gap:6px;">3. Genome quality (BUSCO)
                         <button type="button" onclick="const i=document.getElementById('tree-busco-info'); i.style.display = i.style.display === 'none' ? 'block' : 'none';" title="What do these options do?" style="width:18px; height:18px; min-height:0; padding:0; border-radius:50%; border:1px solid #3a4570; background:#0d1220; color:#7dd3fc; font:italic 700 11px Georgia,serif; cursor:pointer; line-height:16px;">i</button></div>
                     <div style="color:#64748b; margin-bottom:6px;">Eukaryotes only; prokaryotes have no BUSCO score and are never affected.</div>
                     <div id="tree-busco-info" style="display:none; margin:0 0 6px; padding:6px 8px; background:#0d1220; border:1px solid #23304d; border-radius:6px; color:#cbd5e1; font-weight:400;">
@@ -1527,7 +1522,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-2010';
+const DATA_VERSION = '20261213-2030';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -4350,7 +4345,7 @@ function treeDomainData(gene) {
     if (d._domKey === key) return d._dom;
     const nL = TREE_LAYOUT.n_leaves;
     const best = new Int32Array(nL).fill(-1), bestE = new Float64Array(nL).fill(Infinity);
-    const filt = HMM.profile !== 'none';
+    const filt = hmmOn(d);
     const orthoSet = new Set(d.ortho || []);
     d.p.forEach((row, i) => {
         const li = row[0];
@@ -4461,7 +4456,7 @@ function treeNodeLabel(node) {
 // dataset's own presence calls. Genes without a scores file always keep the dataset calls.
 const HMM_BASE_URL = 'hmm_scores_eggnog/';
 // on = use the scores (always, set in the Filters panel); profile 'none' (default) = every eggNOG member counts
-const HMM = { on: true, members: 'og', profile: 'none', evalue: 1e-3, pick: new Map(), pickE: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
+const HMM = { on: true, members: 'og', profile: 'none', panther: false, evalue: 1e-3, pick: new Map(), pickE: new Map(), scores: new Map(), missing: new Set(), cache: new Map(), pending: new Set() };
 
 // Load a tree / alignment gene's scores in the background, then redraw with them
 function hmmEnsure(gene) {
@@ -4501,13 +4496,15 @@ function hmmRowPasses(d, row) {
         if (!d._orthoSet) { d._orthoSet = new Set(d.ortho); d._orthoSet.add(TREE_LAYOUT.leaf_species.indexOf('9606')); } // + the query species
         if (!d._orthoSet.has(row[0])) return false;
     }
-    if (HMM.profile === 'none') return true;
-    if (HMM.profile === 'pfam_pick') return hmmRowHasPicked(d, row);
-    if (!d.panther) return true;
-    const e = row[2];
-    return e !== null && e <= HMM.evalue;
+    if (!hmmOn(d)) return true;
+    if (HMM.panther && d.panther && !(row[2] !== null && row[2] <= HMM.evalue)) return false;
+    return hmmRowHasPicked(d, row);
 }
 
+// Is any filter on for this gene? PANTHER (all genes) and/or domains ticked for it
+const DOMAIN_PICK_E = 1e-3;   // default E a required domain hit must reach
+function hmmOn(d) { return HMM.panther || !!(d && d._pick && d._pick.size); }
+function hmmAnyOn() { return HMM.panther || [...HMM.pick.values()].some(x => x.size); }
 // The human protein's domains, N- to C-terminal, one per region (lowest E first), each with the
 // other signatures that matched the same region (any of them counts): what Choose… lists
 function hmmGeneDomainChoices(d) {
@@ -4546,7 +4543,7 @@ function hmmRowHasPicked(d, row) {
     const eOf = d._pickE || new Map();
     for (const c of ch) {
         if (!pick.has(c.name)) continue;
-        const thr = eOf.has(c.name) ? eOf.get(c.name) : HMM.evalue;
+        const thr = eOf.has(c.name) ? eOf.get(c.name) : DOMAIN_PICK_E;
         if (![...c.accepts].some(n => bestE.has(n) && (bestE.get(n) === null || bestE.get(n) <= thr))) return false;
     }
     return true;
@@ -4554,16 +4551,15 @@ function hmmRowHasPicked(d, row) {
 function renderHmmDomainPicker() {
     const box = document.getElementById('tree-hmm-domains');
     if (!box) return;
-    if (HMM.profile !== 'pfam_pick') { box.style.display = 'none'; return; }
-    box.style.display = 'block';
+
     const genes = TREE_SELECTED_GENES.filter(g => HMM.scores.get(g));
     if (!genes.length) { box.innerHTML = '<span style="color:#64748b;">Add a gene to the tree to choose its domains.</span>'; return; }
     box.innerHTML = genes.map(g => {
         const d = HMM.scores.get(g), ch = hmmGeneDomainChoices(d), pick = HMM.pick.get(g) || new Set();
         const items = ch.length ? ch.map(c => `<label style="display:flex; align-items:center; gap:5px; cursor:pointer;" title="Counts as present: ${treeEscapeHtml([...c.accepts].join(', '))} (human ${c.lo}-${c.hi})"><input type="checkbox" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}"${pick.has(c.name) ? ' checked' : ''} onchange="setHmmDomainPick(this.dataset.g, this.dataset.n, this.checked)"> <span style="flex:1;">${treeEscapeHtml(c.name)} <span style="color:#64748b;">${c.lo}-${c.hi}</span></span>` +
-            `E &le; <input type="text" spellcheck="false" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}" value="${(HMM.pickE.get(g) && HMM.pickE.get(g).has(c.name)) ? HMM.pickE.get(g).get(c.name) : HMM.evalue}"${pick.has(c.name) ? '' : ' disabled'} onclick="event.preventDefault(); event.stopPropagation();" onchange="setHmmDomainE(this.dataset.g, this.dataset.n, this.value)" style="width:48px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 3px; border-radius:4px; font-size:10.5px;"></label>`).join('')
+            `E &le; <input type="text" spellcheck="false" data-g="${treeEscapeHtml(g)}" data-n="${treeEscapeHtml(c.name)}" value="${(HMM.pickE.get(g) && HMM.pickE.get(g).has(c.name)) ? HMM.pickE.get(g).get(c.name) : DOMAIN_PICK_E}"${pick.has(c.name) ? '' : ' disabled'} onclick="event.preventDefault(); event.stopPropagation();" onchange="setHmmDomainE(this.dataset.g, this.dataset.n, this.value)" style="width:48px; background:#0d1220; border:1px solid #3a4570; color:#e0e6f0; padding:1px 3px; border-radius:4px; font-size:10.5px;"></label>`).join('')
             : '<span style="color:#64748b;">no domain annotation for the human protein</span>';
-        return `<div style="margin-top:4px;"><b>${treeEscapeHtml(g)}</b> <span style="color:#64748b;">must carry:</span>${items}</div>`;
+        return `<div style="margin-top:4px;"><b style="color:${TREE_PALETTE[TREE_SELECTED_GENES.indexOf(g) % TREE_PALETTE.length]}">${treeEscapeHtml(g)}</b>${items}</div>`;
     }).join('');
 }
 function setHmmDomainE(g, n, v) {
@@ -4582,29 +4578,32 @@ function setHmmDomainPick(g, n, on) {
     HMM.pick.set(g, s);
     const d = HMM.scores.get(g);
     if (d) d._pick = s;
+    HMM.profile = hmmAnyOn() ? 'on' : 'none';
+    renderHmmDomainPicker();
+    updateTreeFilterSummary();
     hmmRefresh();
 }
 window.setHmmDomainPick = setHmmDomainPick;
 
 function hmmKey(gene) {
     const pE = HMM.pickE.get(gene);
-    const pk = HMM.profile === 'pfam_pick' ? [...(HMM.pick.get(gene) || [])].sort().map(n => n + (pE && pE.has(n) ? '@' + pE.get(n) : '')).join(',') : '';
-    return `${gene}|${pk}|${HMM.members}|${HMM.profile}|${HMM.evalue}|${TREE_BUSCO_MIN}|${TREE_BUSCO_MARGIN}`;
+    const pk = [...(HMM.pick.get(gene) || [])].sort().map(n => n + (pE && pE.has(n) ? '@' + pE.get(n) : '')).join(',');
+    return `${gene}|${pk}|${HMM.members}|${HMM.panther}|${HMM.evalue}|${TREE_BUSCO_MIN}|${TREE_BUSCO_MARGIN}`;
 }
 
 function hmmTreePresence(gene) {
     if (!HMM.on || !TREE_LAYOUT) return null;
     // No filter: the Orthologs dataset uses its own calls; Homologs uses the raw orthogroup
     // (every member, no PANTHER step) plus the gene's orthologs, for genes with a scores file
-    if (HMM.profile === 'none' && HMM.members === 'og' && IS_ORTHO_DS) return null;
+    if (!hmmOn(HMM.scores.get(gene)) && HMM.members === 'og' && IS_ORTHO_DS) return null;
     const d = HMM.scores.get(gene);
     if (!d) { hmmEnsure(gene); return null; }
     let c = HMM.cache.get(hmmKey(gene));
     if (!c) {
         const pres = new Uint8Array(TREE_LAYOUT.n_leaves);
         for (const row of d.p) if (row[0] >= 0 && hmmRowPasses(d, row)) pres[row[0]] = 1;
-        if (HMM.profile === 'none' && !IS_ORTHO_DS && d.ortho) for (const li of d.ortho) pres[li] = 1;
-        if (IS_ORTHO_DS || HMM.profile === 'none') { const h = TREE_LAYOUT.leaf_species.indexOf('9606'); if (h >= 0 && d.p.some(r => r[0] === h)) pres[h] = 1; }
+        if (!hmmOn(d) && !IS_ORTHO_DS && d.ortho) for (const li of d.ortho) pres[li] = 1;
+        if (IS_ORTHO_DS || !hmmOn(d)) { const h = TREE_LAYOUT.leaf_species.indexOf('9606'); if (h >= 0 && d.p.some(r => r[0] === h)) pres[h] = 1; }
         // Orthologs dataset: the HMM filter narrows the dataset's ortholog calls
         if (IS_ORTHO_DS) { const base = treeDatasetPresence(gene); for (let i = 0; i < pres.length; i++) pres[i] &= base[i]; }
         HMM.cache.set(hmmKey(gene), c = { pres });
@@ -4652,7 +4651,7 @@ function hmmTreeEvents(gene) {
 
 // Protein ids and species passing for the alignment viewer
 function hmmMsaPass(gene) {
-    const d = HMM.on && (HMM.profile !== 'none' || HMM.members === 'ortho') ? HMM.scores.get(gene) : null;
+    const d = HMM.on && (hmmOn(HMM.scores.get(gene)) || HMM.members === 'ortho') ? HMM.scores.get(gene) : null;
     if (!d) return null;
     const prot = new Set(), known = new Set(), sp = new Set();
     for (const row of d.p) {
@@ -4684,7 +4683,7 @@ function hmmUpdateStatus() {
                 all.add(row[0]);
                 if (hmmRowPasses(d, row)) kept.add(row[0]);
             }
-            parts.push(`${g} ${kept.size.toLocaleString()}` + (HMM.profile === 'none' && HMM.members === 'og' ? '' : `/${all.size.toLocaleString()}`));
+            parts.push(`${g} ${kept.size.toLocaleString()}` + (!hmmOn(d) && HMM.members === 'og' ? '' : `/${all.size.toLocaleString()}`));
         }
         el.textContent = (parts.length ? parts.join(' · ') + ' species' : 'Add genes to the tree to see their counts.') +
             (none.length ? `. No scores yet for ${none.join(', ')}: shown with the dataset's own (PANTHER E < 1e-3) calls.` : '');
@@ -4708,12 +4707,13 @@ async function hmmRefresh() {
 }
 
 function setHmmFilter() {
-    HMM.profile = document.getElementById('tree-hmm-profile').value;
+    HMM.panther = document.getElementById('tree-hmm-panther').checked;
     const box = document.getElementById('tree-hmm-evalue');
     const v = Number(box.value);
     if (Number.isFinite(v) && v > 0) HMM.evalue = v;
     else box.value = HMM.evalue;
-    box.disabled = HMM.profile === 'none';
+    box.disabled = !HMM.panther;
+    HMM.profile = hmmAnyOn() ? 'on' : 'none';
     hmmRefresh();
 }
 window.setHmmFilter = setHmmFilter;
@@ -4749,7 +4749,9 @@ document.addEventListener('click', () => {
 });
 
 function resetTreeFilters() {
-    document.getElementById('tree-hmm-profile').value = 'none';
+    document.getElementById('tree-hmm-panther').checked = false;
+    HMM.pick.clear(); HMM.pickE.clear();
+    HMM.scores.forEach(d => { d._pick = null; d._pickE = null; });
     document.getElementById('tree-hmm-evalue').value = '1e-3';
     document.getElementById('tree-busco-mark').checked = false;
     TREE_BUSCO_MARK = false;
@@ -4764,10 +4766,9 @@ window.resetTreeFilters = resetTreeFilters;
 function updateTreeFilterSummary() {
     const parts = [];
     if (HMM.members === 'ortho') parts.push('Pairwise orthologs');
-    if (HMM.profile !== 'none') {
-        const name = { panther: 'PANTHER', pfam_pick: 'Domains' }[HMM.profile] || HMM.profile;
-        parts.push(`HMM: ${name} E ≤ ${HMM.evalue.toExponential(0).replace('e+0', '').replace('e', 'e')}`);
-    }
+    if (HMM.panther) parts.push(`PANTHER E ≤ ${HMM.evalue.toExponential(0)}`);
+    const nPick = [...HMM.pick.values()].reduce((a, x) => a + x.size, 0);
+    if (nPick) parts.push(`${nPick} required domain${nPick > 1 ? 's' : ''}`);
     if (TREE_BUSCO_MIN > 0) parts.push(`BUSCO ≥ ${TREE_BUSCO_MIN}%${TREE_BUSCO_MARGIN >= 0 ? ' vs. phylum' : ''} (${TREE_BUSCO_NHIDDEN.toLocaleString()} hidden)`);
     const btn = document.getElementById('tree-filters-btn');
     if (btn) {
