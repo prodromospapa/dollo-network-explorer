@@ -1527,7 +1527,7 @@ const IS_ORTHO_DS = TREE_SET === 'eggnog_ortho';
 const DATASET_SUFFIX = DATASET === 'orthogroup' ? '' : ('.' + DATASET);
 
 // Bumped on every data rebuild so browsers never mix cached old data files with a new page.
-const DATA_VERSION = '20261213-1950';
+const DATA_VERSION = '20261213-2000';
 const DATA = await (await fetch(`data_${DATASET}.json?v=` + DATA_VERSION)).json();
 // BUSCO completeness per eukaryote, by taxid: [complete %, fragmented %, missing %, lineage, source]
 // (pipeline/helpers/merge_busco_scores.py). Prokaryotes have none and are never filtered.
@@ -6071,9 +6071,13 @@ function searchTreeTaxa(q) {
     if (!TREE_TAXA_INDEX) buildTreeTaxaIndex();
     const tiers = [[], [], []];
     const v = TREE_VIEW, fr = v && TREE_IDX ? TREE_IDX.byId[v.rootId] : null;
+    // species drawn as their own tip in the current tree (zoom, "only species", BUSCO hiding and
+    // HMM filters applied; species folded into a collapsed wedge have no branch of their own)
+    const ln = TREE_IDX && TREE_IDX.leafNode;
+    const drawn = i => (!fr || (fr.l0 <= i && i <= fr.l1)) && (!v || !v.keep || v.keep[i]) && (!v || !ln || v.drawId[ln[i]] === ln[i]);
     const shownIn = e => {
         let c = 0;
-        for (const i of e.leaves) if ((!fr || (fr.l0 <= i && i <= fr.l1)) && (!v || !v.keep || v.keep[i])) c++;
+        for (const i of e.leaves) if (drawn(i)) c++;
         return c;
     };
     for (const e of TREE_TAXA_INDEX) {
@@ -6148,7 +6152,10 @@ function searchTreeSpecies(q) {
         }));
     }
     const tiers = [[], [], []];
+    const v = TREE_VIEW, fr = v && TREE_IDX ? TREE_IDX.byId[v.rootId] : null;
     for (const e of TREE_SPECIES_INDEX) {
+        if (fr && (e.i < fr.l0 || e.i > fr.l1)) continue;
+        if (v && v.keep && !v.keep[e.i]) continue;   // not in the current tree (filters / BUSCO)
         if (e.name.startsWith(q) || e.sp === q) tiers[0].push(e.i);
         else if (e.name.includes(' ' + q)) tiers[1].push(e.i);
         else if (e.name.includes(q) || e.sp.includes(q)) tiers[2].push(e.i);
@@ -6176,7 +6183,7 @@ function renderTreeSpeciesSuggestions() {
             `<span class="tree-species-opt-name">${treeEscapeHtml(treeSpeciesName(i))}</span>` +
             `<span class="tree-species-opt-ctx">${treeEscapeHtml(treeSpeciesContext(i))}</span></div>`).join('') +
           (hits.length > MAX ? `<div class="tree-species-empty">+ ${(hits.length - MAX).toLocaleString()} more, keep typing</div>` : '')
-        : (taxa.length ? '' : `<div class="tree-species-empty">No species${TREE_SPECIES_SCOPE === 'all' ? ' or taxa' : ''} match</div>`));
+        : (taxa.length ? '' : `<div class="tree-species-empty">No species${TREE_SPECIES_SCOPE === 'all' ? ' or taxa' : ''} in the current tree match</div>`));
     box.style.display = 'block';
 }
 
